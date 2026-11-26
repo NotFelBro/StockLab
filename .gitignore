@@ -1,0 +1,15 @@
+# Configurações locais do editor
+/.vscode/
+/.idea/
+*.swp
+*~
+
+# Arquivos do sistema operacional
+.DS_Store
+Thumbs.db
+
+# Credenciais e configurações locais
+/.aws/
+/.env
+/.env.*
+!/.env.example
