@@ -113,3 +113,1325 @@ Na captura fornecida em 25/11/2026, a coluna **BackLog** reúne os achados, **Id
 4. Qual deve ser o limite inicial de estoque mínimo e quem pode alterá-lo?
 5. Quantas pessoas precisam acessar o estoque ao mesmo tempo e em quantos computadores?
 6. Quanto tempo de histórico a loja precisa conservar e qual perda de dados seria aceitável em uma recuperação?
+
+## 9. Correções implementadas na versão 1.5
+
+As três demandas priorizadas foram implementadas na ordem D3, D1 e D2. As seções anteriores registram o diagnóstico da versão 1.4 e a sequência inicialmente proposta.
+
+| Ordem | Demanda | Comportamento na versão 1.5 |
+| --- | --- | --- |
+| 1 | D3 — Evitar perda de dados na gravação local | O sistema só confirma uma alteração depois que ela é gravada. Se a gravação falhar, o estado anterior é preservado e os formulários permanecem abertos com os campos preenchidos e uma mensagem de erro. Se outra aba já tiver alterado os dados, a gravação desatualizada é bloqueada e o usuário recebe uma orientação para recarregar a página antes de refazer a operação. |
+| 2 | D1 — Corrigir o registro de saídas de estoque | O saldo e a movimentação são gravados juntos. O formulário informa o saldo disponível para o produto selecionado. Se a quantidade solicitada ultrapassar esse saldo, o aviso aparece junto ao campo **Quantidade** e a operação é rejeitada. |
+| 3 | D2 — Corrigir a edição de preços e o valor total de estoque | O novo preço unitário é salvo na edição do produto e permanece após recarregar a página. O indicador **Valor em estoque** soma o preço unitário multiplicado pelo saldo de cada produto. Produtos com saldo zero contribuem com R$ 0,00. |
+
+A proteção entre abas usa a API Web Locks para executar a comparação e a gravação no armazenamento local sob o mesmo bloqueio. A versão 1.5 continua lendo os dados da versão 1.4 pela mesma chave de armazenamento.
+
+### Validação
+
+Foram verificados com interface e armazenamento simulados a leitura de dados da versão 1.4, a rejeição de saída acima do saldo, a preservação do formulário após falha de gravação, a nova tentativa bem-sucedida, o bloqueio de uma gravação concorrente, a persistência do preço após recarga e o cálculo do total com saldo zero.
+
+A conferência visual no navegador e o teste com duas abas reais permanecem pendentes. O Chrome não iniciou no ambiente de execução. Os anexos do Figma e do draw.io também não estavam acessíveis na sessão, portanto a implementação seguiu os critérios deste documento e o layout existente.
+
+## 10. Código implementado por demanda
+
+Os trechos abaixo correspondem à implementação local da versão 1.5. Os arquivos vinculados contêm o código executável completo. As seções de diagnóstico e planejamento registram o escopo inicialmente proposto. Esta seção inclui também as alterações posteriores em D4 e D5.
+
+### D3 — Segurança da gravação local
+
+Em [app.js](app.js), a aplicação carrega a cópia persistida na mesma chave usada pela versão 1.4. A função `persist()` obtém um bloqueio exclusivo com Web Locks e compara o conteúdo atual com a cópia que originou a alteração. Só atualiza a memória depois de gravar o conjunto completo. O retorno indica se a tela pode fechar o formulário e confirmar a operação.
+
+```javascript
+  const KEY = 'stocklab.demo.v14';
+  let data = initialData();
+  let savedSnapshot;
+  let notifyOnLoad = false;
+
+  try {
+    const snapshot = localStorage.getItem(KEY);
+    if (snapshot !== null) {
+      const saved = JSON.parse(snapshot);
+      if (!Array.isArray(saved?.products) || !Array.isArray(saved?.movements)) {
+        throw new Error('Dados locais inválidos.');
+      }
+      data = saved;
+    }
+    savedSnapshot = snapshot;
+  } catch {
+    notifyOnLoad = true;
+  }
+
+  async function persist(nextData, reportError = notify) {
+    const expectedSnapshot = savedSnapshot;
+    try {
+      return await navigator.locks.request(KEY, () => {
+        if (expectedSnapshot === undefined) {
+          reportError('Não foi possível carregar os dados locais. Recarregue a página antes de salvar.');
+          return false;
+        }
+        if (localStorage.getItem(KEY) !== expectedSnapshot) {
+          reportError('O estoque mudou em outra aba. Confira seus dados e recarregue a página antes de refazer a operação.');
+          return false;
+        }
+
+        const snapshot = JSON.stringify(nextData);
+        localStorage.setItem(KEY, snapshot);
+        savedSnapshot = snapshot;
+        data = nextData;
+        return true;
+      });
+    } catch {
+      reportError('Não foi possível salvar os dados neste navegador. Tente novamente.');
+      return false;
+    }
+  }
+```
+
+Se a leitura inicial falhar, o aviso é exibido após a renderização.
+
+```javascript
+  if (notifyOnLoad) notify('Não foi possível carregar os dados locais.');
+```
+
+### D1 — Registro de saídas de estoque
+
+Em [app.js](app.js), o formulário informa o saldo do produto selecionado. O envio valida a quantidade e prepara o saldo e a movimentação para uma única gravação via D3. A função compartilhada `appendMovement()`, documentada em D4, monta o registro de histórico.
+
+```javascript
+  function updateMovementBalance() {
+    const id = Number($('move-product').value);
+    const product = data.products.find(item => item.id === id);
+    $('move-balance').textContent = product ? `Saldo disponível: ${number(product.stock)} unidade(s).` : '';
+    $('move-quantity-error').textContent = '';
+    $('move-quantity').removeAttribute('aria-invalid');
+  }
+
+  function openMovement() {
+    if (!data.products.length) {
+      notify('Cadastre um produto antes de movimentar.');
+      return;
+    }
+    $('movement-form').reset();
+    $('movement-error').textContent = '';
+    $('move-product').innerHTML = data.products.map(product =>
+      `<option value="${product.id}">${escape(product.name)} · ${escape(product.sku)}</option>`
+    ).join('');
+    updateMovementBalance();
+    $('movement-dialog').showModal();
+  }
+
+  async function saveMovement(event) {
+    event.preventDefault();
+    updateMovementBalance();
+    const reportError = message => { $('movement-error').textContent = message; };
+    reportError('');
+
+    const id = Number($('move-product').value);
+    const type = $('move-type').value;
+    const quantity = Number($('move-quantity').value);
+    const note = $('move-note').value.trim();
+    const product = data.products.find(item => item.id === id);
+    if (!product || !['entrada', 'saida'].includes(type)) {
+      reportError('Verifique os dados da movimentação.');
+      return;
+    }
+
+    const stock = product.stock + (type === 'saida' ? -quantity : quantity);
+    const quantityError = !Number.isSafeInteger(quantity) || quantity < 1 || !Number.isSafeInteger(stock)
+      ? 'Informe uma quantidade inteira válida.'
+      : stock < 0 ? 'A quantidade solicitada supera o estoque disponível.' : '';
+    if (quantityError) {
+      $('move-quantity-error').textContent = quantityError;
+      $('move-quantity').setAttribute('aria-invalid', 'true');
+      $('move-quantity').focus();
+      return;
+    }
+
+    const products = data.products.map(item => item.id === id ? {...item, stock} : item);
+    const movements = appendMovement(product, type, quantity, note);
+    if (!await persist({...data, products, movements}, reportError)) return;
+    render();
+    $('movement-dialog').close();
+    notify('Movimentação registrada com sucesso.');
+  }
+  $('move-btn').addEventListener('click',openMovement);$('movement-form').addEventListener('submit',saveMovement);
+  $('move-product').addEventListener('change', updateMovementBalance);
+  $('move-type').addEventListener('change', updateMovementBalance);
+  $('move-quantity').addEventListener('input', updateMovementBalance);
+```
+
+Em [index.html](index.html), o diálogo inclui o saldo disponível e o aviso junto ao campo **Quantidade**.
+
+```html
+  <dialog id="movement-dialog" class="dialog"><form id="movement-form" method="dialog" class="dialog-inner"><div class="dialog-top"><div><span class="label-overline">OPERAÇÃO</span><h2>Nova movimentação</h2></div><button type="button" class="close-btn" data-close="movement-dialog" aria-label="Fechar">✕</button></div><div class="form-grid"><label class="full">Produto<select id="move-product" required></select></label><label>Tipo de operação<select id="move-type"><option value="entrada">Entrada</option><option value="saida">Saída</option></select></label><label>Quantidade<input id="move-quantity" type="number" min="1" step="1" required value="1" aria-describedby="move-balance move-quantity-error"><span id="move-balance" class="form-hint" aria-live="polite"></span><span id="move-quantity-error" class="form-error" role="alert"></span></label><label class="full">Observação<input id="move-note" maxlength="80" placeholder="Ex.: Reposição do fornecedor"></label></div><p id="movement-error" class="form-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button ghost" data-close="movement-dialog">Cancelar</button><button type="submit" class="button primary">Registrar movimentação</button></div></form></dialog>
+```
+
+### D2 — Edição de preços e valor em estoque
+
+A função `saveProduct()` em [app.js](app.js) valida e inclui o preço no cadastro que será gravado via D3. O trecho mostra também a integração com D4 para registrar ajustes de saldo. A linha de renderização do indicador soma os preços em centavos multiplicados pelos saldos e converte o total para reais.
+
+```javascript
+  async function saveProduct(event) {
+    event.preventDefault();
+    const reportError = message => { $('product-error').textContent = message; };
+    reportError('');
+
+    const id = Number($('product-id').value);
+    const name = $('input-name').value.trim();
+    const sku = $('input-sku').value.trim();
+    const category = $('input-category').value;
+    const price = Number($('input-price').value);
+    const stock = Number($('input-stock').value);
+
+    if (!name || !sku || !Number.isFinite(price) || price < 0 || !Number.isSafeInteger(stock) || stock < 0) {
+      reportError('Revise os campos do produto.');
+      return;
+    }
+    const original = data.products.find(product => product.id === id);
+    if (id && !original) {
+      reportError('Este produto não está mais no catálogo.');
+      return;
+    }
+
+    let movements = data.movements;
+    if (original && stock !== original.stock) {
+      const reason = $('input-adjustment-reason').value.trim();
+      if (!reason) {
+        reportError('Informe o motivo do ajuste de estoque.');
+        $('input-adjustment-reason').focus();
+        return;
+      }
+      movements = appendMovement(original, 'ajuste', stock - original.stock, reason);
+    }
+
+    const fields = {name, sku, category, price, stock};
+    const products = id
+      ? data.products.map(product => product.id === id ? {...product, ...fields} : product)
+      : [...data.products, {id: Math.max(0, ...data.products.map(product => product.id)) + 1, ...fields}];
+
+    if (!await persist({...data, products, movements}, reportError)) return;
+    render();
+    $('product-dialog').close();
+    notify(id ? 'Produto atualizado.' : 'Produto cadastrado.');
+  }
+    $('metric-value').textContent=money(data.products.reduce((cents, product) => cents + Math.round(product.price * 100) * product.stock, 0) / 100);
+```
+
+### D4 — Histórico, ajuste de saldo e proteção da exclusão
+
+Em [app.js](app.js), `appendMovement()` guarda o ID e o nome do produto no momento do registro. A edição de saldo usa essa função para salvar um ajuste com diferença, motivo e data. Movimentações antigas continuam legíveis com o nome armazenado originalmente. As duas listas exibem o tipo **Ajuste** e o sinal da diferença.
+
+```javascript
+  function movementDetails(movement) {
+    if (movement.type === 'ajuste') {
+      return {label: 'Ajuste', icon: '↔', sign: movement.quantity > 0 ? '+' : '', style: 'low'};
+    }
+    if (movement.type === 'saida') {
+      return {label: 'Saída', icon: '↗', sign: '-', style: 'low'};
+    }
+    return {label: 'Entrada', icon: '↙', sign: '+', style: 'good'};
+  }
+
+  function appendMovement(product, type, quantity, note) {
+    const movement = {
+      id: Math.max(0, ...data.movements.map(item => item.id)) + 1,
+      productId: product.id,
+      product: product.name,
+      type,
+      quantity,
+      note,
+      date: new Date().toISOString()
+    };
+    return [...data.movements, movement];
+  }
+
+  function render(){
+    $('metric-products').textContent=number(data.products.length);
+    $('metric-units').textContent=number(data.products.reduce((sum,p)=>sum+p.stock,0));
+    $('metric-value').textContent=money(data.products.reduce((cents, product) => cents + Math.round(product.price * 100) * product.stock, 0) / 100);
+    $('metric-alerts').textContent=number(data.products.filter(p=>p.stock<5).length);
+    const low=data.products.filter(p=>p.stock<5).sort((a,b)=>a.stock-b.stock);
+    $('low-stock-list').innerHTML=low.length?low.map(p=>`<div class="item-row"><div><div class="item-name">${escape(p.name)}</div><div class="item-sub">${escape(p.sku)} · ${escape(p.category)}</div></div><span class="qty-tag">${number(p.stock)} unidade(s)</span></div>`).join(''):'<div class="empty">Nenhum produto em atenção neste momento.</div>';
+    const latest=[...data.movements].reverse().slice(0,4);
+    $('recent-movements').innerHTML = latest.length ? latest.map(movement => {
+      const {label, icon, sign, style} = movementDetails(movement);
+      const date = new Date(movement.date).toLocaleDateString('pt-BR');
+      return `<div class="item-row">
+        <div class="movement-meta">
+          <span class="movement-type ${style === 'low' ? 'saida' : ''}">${icon}</span>
+          <div><div class="item-name">${escape(movement.product)}</div><div class="item-sub">${label} · ${date}</div></div>
+        </div>
+        <strong>${sign}${number(movement.quantity)}</strong>
+      </div>`;
+    }).join('') : '<div class="empty">Ainda não há movimentações registradas.</div>';
+    renderProducts();
+    renderMovements();
+  }
+  function renderMovements() {
+    $('movement-table').innerHTML = data.movements.length ? [...data.movements].reverse().map(movement => {
+      const {label, style} = movementDetails(movement);
+      const date = new Date(movement.date).toLocaleString('pt-BR');
+      const quantity = movement.type === 'ajuste' && movement.quantity > 0
+        ? `+${number(movement.quantity)}`
+        : number(movement.quantity);
+
+      return `<tr>
+        <td>${date}</td>
+        <td><strong>${escape(movement.product)}</strong></td>
+        <td><span class="state-badge ${style}">${label}</span></td>
+        <td>${quantity}</td>
+        <td>${escape(movement.note || '—')}</td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="5">Nenhuma movimentação registrada.</td></tr>';
+  }
+
+  function updateAdjustmentReason() {
+    const id = Number($('product-id').value);
+    const product = data.products.find(item => item.id === id);
+    const stock = $('input-stock').value;
+    const needsReason = Boolean(product && stock !== '' && Number(stock) !== product.stock);
+
+    $('adjustment-reason-field').hidden = !needsReason;
+    $('input-adjustment-reason').disabled = !needsReason;
+    $('input-adjustment-reason').required = needsReason;
+  }
+
+  function openProduct(id) {
+    $('product-form').reset();
+    $('product-error').textContent = '';
+    const product = data.products.find(item => item.id === id);
+    $('product-dialog-title').textContent = product ? 'Editar produto' : 'Novo produto';
+    $('product-id').value = product?.id ?? '';
+    $('input-name').value = product?.name ?? '';
+    $('input-sku').value = product?.sku ?? '';
+    $('input-category').value = product?.category ?? 'Informática';
+    $('input-price').value = product?.price ?? '';
+    $('input-stock').value = product?.stock ?? '';
+    updateAdjustmentReason();
+    $('product-dialog').showModal();
+  }
+  $('add-btn').addEventListener('click',()=>openProduct());$('product-form').addEventListener('submit',saveProduct);
+  $('input-stock').addEventListener('input', updateAdjustmentReason);
+```
+
+O formulário de produto em [index.html](index.html) inclui o motivo de ajuste, que aparece quando o saldo de um produto cadastrado é alterado. A confirmação de exclusão está na seção de interface compartilhada abaixo.
+
+```html
+  <dialog id="product-dialog" class="dialog"><form id="product-form" method="dialog" class="dialog-inner"><div class="dialog-top"><div><span class="label-overline">CATÁLOGO</span><h2 id="product-dialog-title">Novo produto</h2></div><button type="button" class="close-btn" data-close="product-dialog" aria-label="Fechar">✕</button></div><input type="hidden" id="product-id"><div class="form-grid"><label class="full">Nome do produto<input id="input-name" required maxlength="70" placeholder="Ex.: Mouse sem fio"></label><label>Código (SKU)<input id="input-sku" required maxlength="20" placeholder="Ex.: ACE-015"></label><label>Categoria<select id="input-category"><option>Informática</option><option>Escritório</option><option>Acessórios</option></select></label><label>Preço unitário (R$)<input id="input-price" type="number" step="0.01" min="0" required></label><label>Quantidade<input id="input-stock" type="number" step="1" min="0" required></label><div id="adjustment-reason-field" class="full" hidden><label>Motivo do ajuste<input id="input-adjustment-reason" maxlength="80" placeholder="Ex.: Contagem de inventário" disabled></label></div></div><p id="product-error" class="form-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button ghost" data-close="product-dialog">Cancelar</button><button type="submit" class="button primary">Salvar produto</button></div></form></dialog>
+```
+
+### D5 — Busca por nome e SKU
+
+Em [app.js](app.js), a busca remove espaços das extremidades e ignora maiúsculas e minúsculas, preservando o filtro por categoria. A exportação usa o mesmo conjunto filtrado. A unicidade do SKU depende de confirmação da regra de negócio e permanece pendente.
+
+```javascript
+  const normalizeSearch = text => text.trim().toLocaleLowerCase('pt-BR');
+
+  function filtered() {
+    const query = normalizeSearch($('search-input').value);
+    const category = $('category-filter').value;
+
+    return data.products.filter(product =>
+      (!category || product.category === category) &&
+      (normalizeSearch(product.name).includes(query) || normalizeSearch(product.sku).includes(query))
+    );
+  }
+  $('search-input').addEventListener('input',renderProducts);$('category-filter').addEventListener('change',renderProducts);
+```
+
+### D3 e D4 — Cards de confirmação no StockLab
+
+O mesmo diálogo apresenta o aviso de restauração ou o nome e o SKU do produto. **Cancelar** fecha o card. Na restauração, a confirmação executa a gravação segura de D3. Na exclusão, a confirmação informa que a política ainda está pendente. Durante a operação, os botões são desativados para evitar envios duplicados, e as falhas aparecem dentro do próprio card.
+
+```javascript
+  let confirmedAction;
+
+  function openConfirmation({title, message, label, kind, action}) {
+    const dialog = $('confirmation-dialog');
+    dialog.dataset.kind = kind;
+    $('confirmation-title').textContent = title;
+    $('confirmation-message').textContent = message;
+    $('confirmation-submit').textContent = label;
+    $('confirmation-error').textContent = '';
+    confirmedAction = action;
+    dialog.showModal();
+  }
+
+  function requestProductRemoval(id) {
+    const product = data.products.find(item => item.id === id);
+    if (!product) return;
+
+    openConfirmation({
+      kind: 'delete',
+      title: 'Excluir produto?',
+      message: `Tem certeza de que deseja excluir "${product.name}" (SKU ${product.sku})?`,
+      label: 'Confirmar exclusão',
+      action: async reportError => {
+        reportError('Exclusão indisponível até a definição da política de exclusão de produtos.');
+        return false;
+      }
+    });
+  }
+
+  async function restoreDemoData(reportError) {
+    if (!await persist(initialData(), reportError)) return false;
+
+    $('search-input').value = '';
+    $('category-filter').value = '';
+    render();
+    notify('Dados da demonstração restaurados.');
+    return true;
+  }
+
+  async function submitConfirmation(event) {
+    event.preventDefault();
+    const button = $('confirmation-submit');
+    if (button.disabled) return;
+
+    const reportError = message => { $('confirmation-error').textContent = message; };
+    reportError('');
+    button.disabled = true;
+    $('confirmation-cancel').disabled = true;
+    try {
+      if (await confirmedAction(reportError)) $('confirmation-dialog').close();
+    } finally {
+      button.disabled = false;
+      $('confirmation-cancel').disabled = false;
+    }
+  }
+  document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.close).close()));
+  $('product-table').addEventListener('click',e=>{const edit=e.target.closest('[data-edit]'),remove=e.target.closest('[data-remove]');if(edit)openProduct(Number(edit.dataset.edit));if(remove)requestProductRemoval(Number(remove.dataset.remove));});
+  $('reset-btn').addEventListener('click', () => {
+    openConfirmation({
+      kind: 'restore',
+      title: 'Restaurar os dados iniciais da demonstração?',
+      message: 'As alterações feitas neste navegador serão perdidas.',
+      label: 'Restaurar dados',
+      action: restoreDemoData
+    });
+  });
+  $('confirmation-form').addEventListener('submit', submitConfirmation);
+  $('confirmation-dialog').addEventListener('cancel', event => {
+    if ($('confirmation-submit').disabled) event.preventDefault();
+  });
+```
+
+Em [index.html](index.html), o card usa um diálogo com título, descrição, aviso acessível e foco inicial em **Cancelar**. As referências do CSS e do JavaScript incluem uma versão para atualizar os recursos em cache.
+
+```html
+  <link rel="stylesheet" href="styles.css?v=1.5-confirmacao">
+  <script defer src="app.js?v=1.5-confirmacao"></script>
+  <dialog id="confirmation-dialog" class="dialog" aria-labelledby="confirmation-title" aria-describedby="confirmation-message">
+    <form id="confirmation-form" class="dialog-inner">
+      <div class="confirmation-icon" aria-hidden="true"></div>
+      <h2 id="confirmation-title"></h2>
+      <p id="confirmation-message" class="confirmation-message"></p>
+      <p id="confirmation-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button ghost" id="confirmation-cancel" data-close="confirmation-dialog" autofocus>Cancelar</button>
+        <button type="submit" class="button destructive" id="confirmation-submit"></button>
+      </div>
+    </form>
+  </dialog>
+```
+
+Em [styles.css](styles.css), o CSS apresenta os avisos dos formulários e define as variações de restauração e exclusão, o fundo desfocado e a animação com suporte a movimento reduzido.
+
+```css
+.form-hint {
+  color: #59637a;
+  font-weight: 400;
+}
+
+.form-error {
+  color: #a52f2b;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+p.form-error:empty {
+  margin: 0;
+}
+
+.form-error:empty {
+  height: 0;
+}
+
+.form-grid input[aria-invalid="true"] {
+  border-color: #a52f2b;
+}
+
+#confirmation-dialog {
+  --confirmation-accent: #5749c6;
+  --confirmation-hover: #4638a8;
+  --confirmation-tint: #eeebff;
+  max-width: 450px;
+  border: 1px solid #e4e1f6;
+  border-radius: 20px;
+}
+
+#confirmation-dialog[data-kind="delete"] {
+  --confirmation-accent: #a52f2b;
+  --confirmation-hover: #852521;
+  --confirmation-tint: #fceae8;
+}
+
+#confirmation-dialog[open] {
+  animation: confirmation-enter 220ms ease-out both;
+}
+
+#confirmation-dialog::backdrop {
+  background: rgb(9 18 37 / 54%);
+  backdrop-filter: blur(4px);
+  animation: confirmation-backdrop 180ms ease-out;
+}
+
+#confirmation-form {
+  border-top: 4px solid var(--confirmation-accent);
+}
+
+.confirmation-icon {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  margin-bottom: 17px;
+  border-radius: 16px;
+  background: var(--confirmation-tint);
+  color: var(--confirmation-accent);
+  font-size: 31px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.confirmation-icon::before {
+  content: "↻";
+}
+
+[data-kind="delete"] .confirmation-icon::before {
+  content: "!";
+}
+
+#confirmation-title {
+  font-size: 22px;
+  letter-spacing: -.35px;
+}
+
+.confirmation-message {
+  color: #525e72;
+  line-height: 1.55;
+  margin: 10px 0 0;
+  overflow-wrap: anywhere;
+}
+
+#confirmation-error:not(:empty) {
+  background: #fceae8;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+#confirmation-dialog .dialog-actions {
+  flex-wrap: wrap;
+}
+
+#confirmation-dialog .button {
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+#confirmation-dialog .destructive {
+  background: var(--confirmation-accent);
+  color: #fff;
+}
+
+#confirmation-dialog .destructive:hover {
+  background: var(--confirmation-hover);
+}
+
+#confirmation-dialog .button:focus-visible {
+  outline: 2px solid var(--confirmation-accent);
+  outline-offset: 3px;
+}
+
+#confirmation-dialog .button:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+@keyframes confirmation-enter {
+  from { opacity: 0; transform: translateY(12px) scale(.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes confirmation-backdrop {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #confirmation-dialog[open],
+  #confirmation-dialog::backdrop {
+    animation: none;
+  }
+
+  #confirmation-dialog .button {
+    transition: none;
+  }
+}
+```
+
+### Identificação da versão
+
+A versão 1.5 é identificada no cabeçalho e na seção **Sobre** de [index.html](index.html), no comentário inicial de [app.js](app.js) e na primeira linha de [LEIA-ME.txt](LEIA-ME.txt).
+
+```html
+        <section class="hero"><div><div class="eyebrow">SISTEMA DE GESTÃO · VERSÃO 1.5</div><h1 id="page-title">Visão geral do estoque</h1><p id="page-description">Acompanhe os produtos, o saldo disponível e as últimas movimentações.</p></div><div class="hero-actions"><button class="button ghost" id="reset-btn" title="Voltar aos dados iniciais">↻ Restaurar dados</button><button class="button primary" id="add-btn">＋ Novo produto</button></div></section>
+        <section class="tab-content hidden" id="tab-movimentacoes"><div class="panel"><div class="panel-head"><div><h2>Histórico de movimentações</h2><p>Entradas, saídas e ajustes registrados na aplicação.</p></div><button class="button primary compact" id="move-btn">＋ Registrar movimentação</button></div><div class="table-wrap"><table><thead><tr><th>Data</th><th>Produto</th><th>Operação</th><th>Quantidade</th><th>Observação</th></tr></thead><tbody id="movement-table"></tbody></table></div></div></section>
+        <section class="tab-content hidden" id="tab-sobre"><div class="panel info-panel"><div class="label-overline">SOBRE O STOCKLAB</div><h2>Uma solução simples para pequenos estoques</h2><p>O StockLab é um sistema fictício de controle de produtos para um comércio de bairro. Esta versão foi disponibilizada à equipe que assumirá a continuidade do projeto.</p><div class="info-grid"><div><b>Versão</b><span>1.5 (demonstração)</span></div><div><b>Armazenamento</b><span>Local neste navegador</span></div><div><b>Público</b><span>Operadores e gestores</span></div><div><b>Manutenção</b><span>Nova equipe de projeto</span></div></div><h3>Solicitação da empresa</h3><p>A empresa deseja melhorar a confiabilidade das informações, reduzir dificuldades operacionais e planejar a próxima versão. A equipe precisa conhecer o produto antes de propor alterações.</p><div class="note">Esta aplicação é um cenário de aprendizagem. Nenhum dado é enviado para servidores externos.</div></div></section>
+```
+
+```javascript
+/* StockLab v1.5 - cenário fictício para continuidade de projeto. */
+```
+
+```text
+STOCKLAB - VERSAO 1.5 | SISTEMA FICTICIO PARA ANALISE DE PROJETO
+```
+
+### Registro das próximas alterações
+
+A cada mudança de código, atualizar esta documentação na mesma entrega. Registrar a demanda, os arquivos alterados, os trechos implementados, a finalidade e a forma de validação. Quando houver uma regra de negócio pendente ou uma verificação que ainda precise ser feita, indicar o que falta.
+
+## 11. Implementação das cinco ideias do Trello
+
+Os cinco cards foram incorporados ao código da versão 1.5. O modo local continua disponível. O modo compartilhado requer o servidor Python e duas contas para demonstrar os perfis. [Instruções de execução](LEIA-ME.txt)
+
+### Ideia 1 — Compartilhar o estoque entre operadores e gestores
+
+O servidor usa SQLite como fonte central dos dados. A senha é validada com scrypt, a sessão usa um cookie HttpOnly e o servidor confere o perfil em cada ação de gravação. O operador consulta e registra entradas e saídas. O gestor também atualiza o catálogo, executa inventários e administra backups. A transação usa uma revisão para rejeitar gravações desatualizadas. A interface consulta alterações a cada cinco segundos enquanto nenhum formulário está aberto. A inicialização ocorre no primeiro acesso de um gestor e usa os dados de demonstração. [server.py](server.py) · [app.js](app.js) · [index.html](index.html)
+
+A rota abaixo autentica, carrega o estado ou persiste saldo e movimentações na mesma transação.
+
+```python
+    def route(self, conn, method, path):
+        if method == 'POST' and path == '/api/login':
+            body = self.payload()
+            name = body.get('name')
+            password = body.get('password')
+            require(label(name, 80) and label(password, 256), 'Usuário ou senha inválidos.', 401)
+            row = conn.execute('SELECT * FROM users WHERE name = ?', (name,)).fetchone()
+            salt = row['salt'] if row else bytes(16)
+            digest = password_digest(password, salt)
+            require(row is not None and hmac.compare_digest(digest, row['password']),
+                    'Usuário ou senha inválidos.', 401)
+            token = secrets.token_urlsafe(32)
+            expires = int(time.time()) + SESSION_SECONDS
+            with conn:
+                conn.execute('DELETE FROM sessions WHERE expires <= ? OR token = ?',
+                             (int(time.time()), token_digest(self.session_token())))
+                conn.execute('INSERT INTO sessions VALUES (?, ?, ?)', (token_digest(token), name, expires))
+            secure = '; Secure' if self.server.scheme == 'https' else ''
+            return {'name': name, 'role': row['role']}, (
+                f'stocklab={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_SECONDS}{secure}'
+            )
+        user = self.user(conn)
+        if method == 'GET' and path == '/api/stock':
+            return dict(current(conn), user=user), None
+        if method == 'POST' and path == '/api/logout':
+            with conn:
+                conn.execute('DELETE FROM sessions WHERE token = ?', (token_digest(self.session_token()),))
+            secure = '; Secure' if self.server.scheme == 'https' else ''
+            return {}, 'stocklab=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' + secure
+        if method == 'POST' and path == '/api/stock':
+            body = self.payload()
+            with conn:
+                conn.execute('BEGIN IMMEDIATE')
+                base = current(conn)
+                require(base['revision'] == body.get('revision'),
+                        'O estoque mudou. Atualize a página antes de refazer a operação.', 409)
+                candidate = apply_change(user, base['data'], body.get('data'), body.get('action'))
+                revision = base['revision'] + 1
+                conn.execute('INSERT OR REPLACE INTO stock VALUES (1, ?, ?)', (revision, encode(candidate)))
+            return {'data': candidate, 'revision': revision}, None
+        require(user['role'] == 'gestor', 'Esta ação requer perfil de gestor.', 403)
+```
+
+A interface detecta o modo servido, realiza o login e atualiza as ações disponíveis. A gravação no modo local continua usando o caminho de D3 da seção 10.
+
+```javascript
+  const shared = document.documentElement.dataset.shared === 'true';
+  let account;
+  let revision = 0;
+
+  async function persist(nextData, reportError = notify, action) {
+    if (shared) {
+      try {
+        applySharedState(await api('stock', {revision, data: nextData, action}));
+        return true;
+      } catch (error) {
+        reportError(error.message);
+        return false;
+      }
+    }
+  // No modo local, a função continua com o fluxo de D3.
+  }
+
+  async function api(path, body) {
+    let response;
+    try {
+      response = await fetch(`/api/${path}`, body === undefined ? {} : {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+      });
+    } catch {
+      throw new Error('Não foi possível conectar ao servidor StockLab.');
+    }
+    const result = await response.json();
+    if (!response.ok) {
+      const error = new Error(result.error);
+      error.status = response.status;
+      throw error;
+    }
+    return result;
+  }
+
+  function applySharedState(result) {
+    data = result.data;
+    revision = result.revision;
+  }
+
+  function showLogin(message = '') {
+    account = null;
+    data = null;
+    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+    $('workspace').classList.add('hidden');
+    $('login-screen').classList.remove('hidden');
+    $('login-error').textContent = message;
+    $('login-name').focus();
+  }
+
+  async function loadShared() {
+    let result = await api('stock');
+    if (!result.data) {
+      if (result.user.role !== 'gestor') {
+        showLogin('Peça a um gestor para entrar e inicializar o estoque.');
+        return;
+      }
+      try {
+        const initialized = await api('stock', {
+          revision: result.revision, data: initialData(), action: 'initialize'
+        });
+        result = {...initialized, user: result.user};
+      } catch (error) {
+        if (error.status !== 409) throw error;
+        result = await api('stock');
+      }
+    }
+
+    account = result.user;
+    applySharedState(result);
+    const manager = account.role === 'gestor';
+    $('account-label').textContent = `${account.name} · ${manager ? 'Gestor' : 'Operador'}`;
+    $('logout-btn').classList.remove('hidden');
+    $('reset-btn').classList.add('hidden');
+    $('add-btn').classList.toggle('hidden', !manager);
+    $('inventory-btn').classList.toggle('hidden', !manager);
+    $('backup-tab').classList.toggle('hidden', !manager);
+    $('environment-label').textContent = 'Estoque compartilhado';
+    $('environment-detail').textContent = 'Dados no servidor StockLab';
+    $('storage-label').textContent = 'Banco central do StockLab';
+    $('login-screen').classList.add('hidden');
+    $('workspace').classList.remove('hidden');
+    tab('inicio');
+  }
+
+  async function refreshShared() {
+    if (!account || document.querySelector('dialog[open]')) return;
+    const previousAccount = account;
+    try {
+      const result = await api('stock');
+      if (account !== previousAccount) return;
+      if (result.revision > revision && !document.querySelector('dialog[open]')) {
+        applySharedState(result);
+        render();
+      }
+    } catch (error) {
+      if (error.status === 401 && account === previousAccount) showLogin(error.message);
+    }
+  }
+
+  async function signIn(event) {
+    event.preventDefault();
+    const button = event.submitter;
+    if (button) button.disabled = true;
+    try {
+      await api('login', {
+        name: $('login-name').value.trim(), password: $('login-password').value
+      });
+      await loadShared();
+    } catch (error) {
+      showLogin(error.message);
+    } finally {
+      $('login-password').value = '';
+      if (button) button.disabled = false;
+    }
+  }
+
+  async function signOut() {
+    try {
+      await api('logout', {});
+      showLogin();
+    } catch (error) {
+      if (error.status === 401) showLogin();
+      else notify(error.message);
+    }
+  }
+```
+
+```html
+  <section class="login-screen hidden" id="login-screen">
+    <form id="login-form" class="panel login-card">
+      <span class="brand-icon" aria-hidden="true">S.</span>
+      <h1>Entrar no StockLab</h1>
+      <label>Usuário<input id="login-name" autocomplete="username" required maxlength="80"></label>
+      <label>Senha<input id="login-password" type="password" autocomplete="current-password" required maxlength="256"></label>
+      <p id="login-error" class="form-error" role="alert"></p>
+      <button type="submit" class="button primary">Entrar</button>
+    </form>
+  </section>
+```
+
+### Ideia 2 — Fazer inventário físico e conciliar divergências
+
+O gestor seleciona um produto, informa a contagem e o motivo, e revisa a diferença antes de confirmar. A contagem é registrada mesmo quando o saldo físico coincide com o sistema. Se houver diferença, a mesma gravação atualiza o saldo e registra um ajuste com ID do produto, motivo, data e responsável. No modo local, o responsável é informado no formulário. No servidor, a data e o responsável vêm da sessão autenticada. [app.js](app.js) · [server.py](server.py)
+
+```javascript
+  function renderInventories() {
+    const inventories = data.inventories ?? [];
+    $('inventory-history').innerHTML = [...inventories].reverse().map(count => `<tr>
+      <td>${new Date(count.date).toLocaleString('pt-BR')}</td>
+      <td>${escape(count.product)}</td>
+      <td>${number(count.previous)}</td>
+      <td>${number(count.counted)}</td>
+      <td>${escape(count.reason)}</td>
+      <td>${escape(count.responsible)}</td>
+    </tr>`).join('') || '<tr><td colspan="6">Nenhuma contagem registrada.</td></tr>';
+  }
+
+  function inventoryProduct() {
+    return data.products.find(product => product.id === Number($('inventory-product').value));
+  }
+
+  function showInventoryDifference() {
+    const product = inventoryProduct();
+    if (!product) return;
+    const count = $('inventory-count').value;
+    const difference = Number(count) - product.stock;
+    $('inventory-comparison').textContent = `Saldo no sistema: ${number(product.stock)}.` +
+      (count !== '' ? ` Diferença: ${difference > 0 ? '+' : ''}${number(difference)}.` : '');
+  }
+
+  function openInventory() {
+    if (!data.products.length) {
+      notify('Cadastre um produto antes de conferir o inventário.');
+      return;
+    }
+    $('inventory-form').reset();
+    $('inventory-error').textContent = '';
+    $('inventory-product').innerHTML = productOptions();
+    $('inventory-responsible-field').classList.toggle('hidden', shared);
+    $('inventory-responsible').required = !shared;
+    showInventoryDifference();
+    $('inventory-dialog').showModal();
+  }
+
+  function reviewInventory(event) {
+    event.preventDefault();
+    const product = inventoryProduct();
+    const count = Number($('inventory-count').value);
+    const reason = $('inventory-reason').value.trim();
+    const responsible = account?.name ?? $('inventory-responsible').value.trim();
+    if (!product || $('inventory-count').value === '' || !Number.isSafeInteger(count) || count < 0 ||
+        !reason || !responsible) {
+      $('inventory-error').textContent = 'Informe a contagem, o motivo e o responsável.';
+      return;
+    }
+
+    const difference = count - product.stock;
+    const record = {
+      productId: product.id, product: product.name, previous: product.stock, counted: count,
+      reason, responsible, date: new Date().toISOString()
+    };
+    const products = data.products.map(item => item === product ? {...item, stock: count} : item);
+    const movements = difference === 0
+      ? data.movements
+      : appendMovement(product, 'ajuste', difference, reason, responsible);
+    const candidate = {...data, products, movements, inventories: [...(data.inventories ?? []), record]};
+    openConfirmation({
+      kind: 'restore',
+      title: 'Confirmar contagem de inventário?',
+      message: `${product.name} · saldo atual: ${number(product.stock)}, contagem: ${number(count)}, diferença: ${difference > 0 ? '+' : ''}${number(difference)}. Motivo: ${reason}. Responsável: ${responsible}.`,
+      label: 'Salvar contagem',
+      action: async reportError => {
+        if (!await persist(candidate, reportError, 'inventory')) return false;
+        $('inventory-dialog').close();
+        render();
+        notify('Contagem registrada.');
+        return true;
+      }
+    });
+  }
+```
+
+```python
+        if action == 'inventory':
+            require(len(new_counts) == 1)
+            count = new_counts[0]
+            product = next((p for p in products if p['id'] == count['productId']), None)
+            require(product is not None and count['previous'] == product['stock'] and
+                    count['product'] == product['name'])
+            difference = count['counted'] - count['previous']
+            expected = [dict(p, stock=count['counted']) if p == product else p for p in products]
+            require(candidate['products'] == expected)
+            require(len(added) == int(difference != 0))
+            if added:
+                require(added[0]['type'] == 'ajuste' and added[0].get('productId') == product['id'] and
+                        added[0]['quantity'] == difference and added[0]['note'] == count['reason'])
+```
+
+```html
+  <dialog id="inventory-dialog" class="dialog" aria-labelledby="inventory-title">
+    <form class="dialog-inner" id="inventory-form">
+      <h2 id="inventory-title">Conferir inventário</h2>
+      <div class="form-grid inventory-fields">
+        <label class="full">Produto<select id="inventory-product" required></select></label>
+        <label>Contagem física<input id="inventory-count" type="number" step="1" min="0" required></label>
+        <label id="inventory-responsible-field">Responsável<input id="inventory-responsible" maxlength="80"></label>
+        <label class="full">Motivo<input id="inventory-reason" maxlength="80" required></label>
+      </div>
+      <p id="inventory-comparison" class="confirmation-message" aria-live="polite"></p>
+      <p id="inventory-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button ghost" data-close="inventory-dialog">Cancelar</button>
+        <button type="submit" class="button primary">Revisar contagem</button>
+      </div>
+    </form>
+  </dialog>
+```
+
+### Ideia 3 — Definir estoque mínimo por produto
+
+O cadastro grava um mínimo inteiro a partir de zero. Produtos antigos usam 5 até que alguém defina outro valor. O painel e o filtro de reposição consideram o saldo abaixo do limite. O catálogo apresenta o mínimo ao lado da quantidade atual. [app.js](app.js) · [index.html](index.html)
+
+```javascript
+  const minimumOf = product => product.minimum ?? 5;
+  const needsRestock = product => product.stock < minimumOf(product);
+  const status = p => p.stock===0 ? ['Sem estoque','zero'] : needsRestock(p) ? ['Estoque baixo','low'] : ['Disponível','good'];
+    $('metric-alerts').textContent=number(data.products.filter(needsRestock).length);
+    const low=data.products.filter(needsRestock).sort((a,b)=>a.stock-b.stock);
+    $('input-minimum').value = product ? minimumOf(product) : 5;
+    const minimum = Number($('input-minimum').value);
+        !Number.isSafeInteger(minimum) || minimum < 0) {
+    const fields = {name, sku, category, price, stock, minimum};
+  $('replenishment-filter').addEventListener('change', renderProducts);
+
+  function filtered() {
+    const query = normalizeSearch($('search-input').value);
+    const category = $('category-filter').value;
+    const replenish = $('replenishment-filter').checked;
+
+    return data.products.filter(product =>
+      (!category || product.category === category) && (!replenish || needsRestock(product)) &&
+      (normalizeSearch(product.name).includes(query) || normalizeSearch(product.sku).includes(query))
+    );
+  }
+```
+
+### Ideia 4 — Consultar e exportar movimentações por período
+
+O histórico aceita data inicial e final inclusive, produto por ID e tipo de operação. Movimentações antigas que guardam apenas o nome continuam visíveis quando a consulta abrange todos os produtos. Tela e CSV usam o mesmo filtro. A exportação inclui o responsável quando registrado. [app.js](app.js) · [index.html](index.html)
+
+```javascript
+  function localDay(value) {
+    const date = new Date(value);
+    const pad = part => String(part).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+
+  function filteredMovements() {
+    const start = $('history-start').value;
+    const end = $('history-end').value;
+    const product = $('history-product').value;
+    const type = $('history-type').value;
+    const invalidPeriod = Boolean(start && end && start > end);
+    $('history-error').textContent = invalidPeriod ? 'A data final deve ser igual ou posterior à inicial.' : '';
+    if (invalidPeriod) return [];
+
+    return data.movements.filter(movement => {
+      const date = localDay(movement.date);
+      return (!start || date >= start) && (!end || date <= end) &&
+        (!product || String(movement.productId) === product) && (!type || movement.type === type);
+    }).reverse();
+  }
+
+  function renderHistoryOptions() {
+    const select = $('history-product');
+    const selected = select.value;
+    const products = new Map();
+    for (const movement of data.movements) {
+      if (movement.productId) products.set(movement.productId, movement.product);
+    }
+    for (const product of data.products) products.set(product.id, `${product.name} · ${product.sku}`);
+    select.innerHTML = '<option value="">Todos</option>' +
+      [...products].map(([id, name]) => `<option value="${escape(id)}">${escape(name)}</option>`).join('');
+    select.value = products.has(Number(selected)) ? selected : '';
+  }
+
+  function downloadCsv(filename, rows) {
+    const csv = rows.map(row => row.map(value => {
+      const text = String(value ?? '');
+      const safe = typeof value === 'string' && /^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text;
+      return '"' + safe.replace(/"/g, '""') + '"';
+    }).join(';')).join('\r\n');
+    downloadFile(filename, new Blob(['\ufeff' + csv], {type: 'text/csv;charset=utf-8'}));
+  }
+
+  function downloadFile(filename, blob) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 500);
+    notify('Exportação concluída.');
+  }
+
+  function exportCsv() {
+    const header = ['Código', 'Nome', 'Categoria', 'Preço', 'Estoque', 'Estoque mínimo'];
+    const rows = filtered().map(p => [p.sku, p.name, p.category, p.price, p.stock, minimumOf(p)]);
+    downloadCsv('stocklab-produtos.csv', [header, ...rows]);
+  }
+
+  function exportMovements() {
+    const movements = filteredMovements();
+    if ($('history-error').textContent) return;
+    const header = ['Data', 'ID do produto', 'Produto', 'Operação', 'Quantidade', 'Observação', 'Responsável'];
+    const rows = movements.map(m => [
+      new Date(m.date).toLocaleString('pt-BR'), m.productId, m.product,
+      movementDetails(m).label, m.quantity, m.note, m.responsible
+    ]);
+    downloadCsv('stocklab-movimentacoes.csv', [header, ...rows]);
+  }
+```
+
+```html
+          <div class="filters history-filters">
+            <label>De<input id="history-start" type="date"></label>
+            <label>Até<input id="history-end" type="date"></label>
+            <label>Produto<select id="history-product"><option value="">Todos</option></select></label>
+            <label>Operação<select id="history-type"><option value="">Todas</option><option value="entrada">Entrada</option><option value="saida">Saída</option><option value="ajuste">Ajuste</option></select></label>
+            <button type="button" class="button ghost compact" id="history-export">⇩ Exportar movimentações</button>
+          </div>
+          <p id="history-error" class="form-error filter-message" role="alert"></p>
+```
+
+### Ideia 5 — Fazer backup e recuperar dados do estoque
+
+O servidor cria cópias automáticas diárias enquanto está ativo. O gestor também pode criar, revisar e baixar cópias JSON e carregar um arquivo para recuperação. O servidor confere o formato, a integridade SHA-256 e a estrutura antes de restaurar. A restauração exige a revisão vigente e preserva uma cópia do estado anterior na mesma transação. O arquivo baixado permite recuperação em outro banco. Contas e sessões pertencem ao banco usado e ficam fora da cópia do estoque. [server.py](server.py) · [app.js](app.js) · [index.html](index.html)
+
+```python
+def make_backup(conn):
+    row = conn.execute('SELECT payload FROM stock WHERE id = 1').fetchone()
+    require(row is not None, 'Ainda não há dados para copiar.', 409)
+    raw = row['payload']
+    validate(json.loads(raw))
+    cursor = conn.execute('INSERT INTO backups(created, payload, checksum) VALUES (?, ?, ?)',
+                          (int(time.time()), raw, token_digest(raw)))
+    return cursor.lastrowid
+
+
+def backup_loop(path, stop):
+    while not stop.is_set():
+        try:
+            with closing(database(path)) as conn, conn:
+                conn.execute('BEGIN IMMEDIATE')
+                last = conn.execute('SELECT MAX(created) FROM backups').fetchone()[0] or 0
+                if current(conn)['data'] is not None and time.time() - last >= BACKUP_SECONDS:
+                    make_backup(conn)
+        except (sqlite3.Error, ApiError, ValueError) as error:
+            print(f'Falha no backup automático: {error}', flush=True)
+        stop.wait(60)
+
+        if method == 'GET' and path == '/api/backups':
+            rows = conn.execute('SELECT id, created FROM backups ORDER BY created DESC, id DESC')
+            return [dict(row) for row in rows], None
+        if method == 'POST' and path == '/api/backups':
+            with conn:
+                return {'id': make_backup(conn)}, None
+        if method == 'POST' and path == '/api/recovery/preview':
+            backup = self.unpack_backup(self.payload().get('backup'))
+            return dict(backup, revision=current(conn)['revision']), None
+        if method == 'POST' and path == '/api/recovery':
+            body = self.payload()
+            backup = self.unpack_backup(body.get('backup'))
+            return self.restore_backup(conn, backup, body.get('revision')), None
+        if path.startswith('/api/backups/'):
+            identifier = int(path.rsplit('/', 1)[1])
+            if method == 'POST':
+                body = self.payload()
+                backup = self.read_backup(conn, identifier)
+                return self.restore_backup(conn, backup, body.get('revision')), None
+            return dict(self.read_backup(conn, identifier), revision=current(conn)['revision']), None
+        raise ApiError(HTTPStatus.NOT_FOUND, 'Rota não encontrada.')
+
+    @staticmethod
+    def restore_backup(conn, backup, expected_revision):
+        with conn:
+            conn.execute('BEGIN IMMEDIATE')
+            base = current(conn)
+            require(base['revision'] == expected_revision,
+                    'O estoque mudou. Revise os dados novamente.', 409)
+            if base['data'] is not None:
+                make_backup(conn)
+            revision = base['revision'] + 1
+            conn.execute('INSERT OR REPLACE INTO stock VALUES (1, ?, ?)',
+                         (revision, encode(backup['data'])))
+        return {'data': backup['data'], 'revision': revision}
+
+    @staticmethod
+    def unpack_backup(archive):
+        require(isinstance(archive, dict) and archive.get('format') == 'stocklab-backup-v1',
+                'Formato de backup inválido.')
+        raw = archive.get('payload')
+        checksum = archive.get('checksum')
+        require(integer(archive.get('created')) and archive['created'] <= 253402300799 and isinstance(raw, str) and
+                isinstance(checksum, str) and len(checksum) == 64 and checksum.isascii() and
+                hmac.compare_digest(checksum, token_digest(raw)),
+                'O backup falhou na verificação de integridade.', 409)
+        data = json.loads(raw)
+        validate(data)
+        return {'created': archive['created'], 'data': data, 'archive': archive}
+
+    @classmethod
+    def read_backup(cls, conn, identifier):
+        row = conn.execute('SELECT * FROM backups WHERE id = ?', (identifier,)).fetchone()
+        require(row is not None, 'Backup não encontrado.', 404)
+        archive = {'format': 'stocklab-backup-v1', 'created': row['created'],
+                   'payload': row['payload'], 'checksum': row['checksum']}
+        return dict(cls.unpack_backup(archive), id=row['id'])
+```
+
+```javascript
+  let reviewedBackup;
+
+  function clearBackupReview() {
+    reviewedBackup = null;
+    $('backup-review').classList.add('hidden');
+  }
+
+  async function loadBackups() {
+    try {
+      const backups = await api('backups');
+      const select = $('backup-list');
+      clearBackupReview();
+      select.innerHTML = backups.map(backup =>
+        `<option value="${backup.id}">${backupDate(backup.created)}</option>`
+      ).join('');
+      $('backup-last').textContent = backups.length
+        ? `Último backup: ${backupDate(backups[0].created)}` : 'Nenhum backup disponível.';
+      $('backup-preview').disabled = backups.length === 0;
+      $('backup-error').textContent = '';
+    } catch (error) {
+      $('backup-error').textContent = error.message;
+    }
+  }
+
+  const backupDate = created => new Date(created * 1000).toLocaleString('pt-BR');
+
+  async function createBackup() {
+    try {
+      await api('backups', {});
+      await loadBackups();
+      notify('Backup criado.');
+    } catch (error) {
+      $('backup-error').textContent = error.message;
+    }
+  }
+
+  async function previewBackup() {
+    const selected = $('backup-list').value;
+    if (!selected) return;
+    clearBackupReview();
+    $('backup-error').textContent = '';
+    try {
+      const backup = await api(`backups/${selected}`);
+      if ($('backup-list').value !== selected) return;
+      renderBackupPreview(backup);
+    } catch (error) {
+      $('backup-error').textContent = error.message;
+    }
+  }
+
+  function renderBackupPreview(backup) {
+    reviewedBackup = backup;
+    const {products, movements, inventories = []} = backup.data;
+    $('backup-summary').textContent = `Cópia de ${backupDate(backup.created)} com ${products.length} produto(s), ${movements.length} movimentação(ões) e ${inventories.length} contagem(ns).`;
+    $('backup-products').innerHTML = products.map(product =>
+      `<li>${escape(product.name)} · ${escape(product.sku)} · ${number(product.stock)} unidade(s)</li>`
+    ).join('');
+    $('backup-movements').innerHTML = movements.map(movement =>
+      `<li>${escape(movement.product)} · ${movementDetails(movement).label} · ${number(movement.quantity)} · ${new Date(movement.date).toLocaleString('pt-BR')}</li>`
+    ).join('');
+    $('backup-review').classList.remove('hidden');
+  }
+
+  async function previewUploadedBackup() {
+    const input = $('backup-file');
+    const file = input.files[0];
+    if (!file) return;
+    clearBackupReview();
+    $('backup-error').textContent = '';
+    try {
+      if (file.size > 7 * 1024 * 1024) throw new Error('O arquivo de backup é muito grande.');
+      let archive;
+      try {
+        archive = JSON.parse(await file.text());
+      } catch {
+        throw new Error('O arquivo selecionado não contém um backup JSON válido.');
+      }
+      renderBackupPreview(await api('recovery/preview', {backup: archive}));
+    } catch (error) {
+      $('backup-error').textContent = error.message;
+    } finally {
+      input.value = '';
+    }
+  }
+
+  function downloadBackup() {
+    if (!reviewedBackup) return;
+    const archive = reviewedBackup.archive;
+    downloadFile(`stocklab-backup-${archive.created}.json`,
+      new Blob([JSON.stringify(archive)], {type: 'application/json'}));
+  }
+
+  function restoreBackup() {
+    const backup = reviewedBackup;
+    if (!backup) return;
+    openConfirmation({
+      kind: 'restore',
+      title: 'Restaurar esta cópia?',
+      message: `A cópia de ${backupDate(backup.created)} vai substituir o estoque compartilhado. Uma cópia do estado atual será criada antes da troca.`,
+      label: 'Restaurar cópia',
+      action: async reportError => {
+        try {
+          const result = backup.id
+            ? await api(`backups/${backup.id}`, {revision: backup.revision})
+            : await api('recovery', {revision: backup.revision, backup: backup.archive});
+          applySharedState(result);
+          render();
+          await loadBackups();
+          notify('Backup restaurado.');
+          return true;
+        } catch (error) {
+          reportError(error.message);
+          return false;
+        }
+      }
+    });
+  }
+```
+
+```html
+        <section class="tab-content hidden" id="tab-backups"><div class="panel info-panel">
+          <h2>Cópias de segurança</h2>
+          <p id="backup-last" role="status"></p>
+          <div class="backup-actions">
+            <button type="button" class="button primary" id="backup-create">Criar backup agora</button>
+            <label>Backup<select id="backup-list"></select></label>
+            <button type="button" class="button ghost" id="backup-preview">Revisar cópia</button>
+            <label>Abrir arquivo de backup<input id="backup-file" type="file" accept=".json,application/json"></label>
+          </div>
+          <p id="backup-error" class="form-error" role="alert"></p>
+          <div id="backup-review" class="hidden">
+            <p id="backup-summary"></p>
+            <details><summary>Produtos da cópia</summary><ul id="backup-products"></ul></details>
+            <details><summary>Histórico da cópia</summary><ul id="backup-movements"></ul></details>
+            <button type="button" class="button ghost" id="backup-download">Baixar cópia</button>
+            <button type="button" class="button ghost" id="backup-restore">Restaurar esta cópia</button>
+          </div>
+        </div></section>
+```
+
+### Interface
+
+O CSS reutiliza os painéis, botões e diálogos do StockLab no login, nos filtros, no inventário e na área de backups. [styles.css](styles.css)
+
+```css
+.login-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(at top left, #e3dfff, var(--bg) 60%);
+}
+
+.login-card {
+  width: min(100%, 390px);
+  padding: 30px;
+  display: grid;
+  gap: 16px;
+}
+
+.login-card label,
+.history-filters label,
+.backup-actions label {
+  display: grid;
+  gap: 6px;
+  color: #525e72;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.login-card input,
+.history-filters input,
+.backup-actions select {
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: #fff;
+  font: inherit;
+}
+
+.history-filters,
+.backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+
+.filter-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.filter-message {
+  margin-inline: 24px;
+}
+
+.inventory-history,
+.inventory-fields,
+#backup-review {
+  margin-top: 18px;
+}
+
+#backup-review details {
+  margin: 10px 0;
+}
+```
+
+### Validação
+
+- API e SQLite em memória. Foram verificados login, sessão, permissões, gravação de saldo e histórico, rejeição de revisão antiga, inventário com e sem diferença, rejeição de backup adulterado, revisão e restauração de cópia portátil.
+- Interface e armazenamento simulados. Foram verificados revisão de contagem, registro do ajuste, alerta de reposição, filtros de histórico e correspondência entre tabela e CSV.
+- A abertura do servidor via socket e a navegação entre dois computadores permanecem pendentes de teste neste ambiente.
