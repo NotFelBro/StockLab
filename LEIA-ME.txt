@@ -1,4 +1,4 @@
-STOCKLAB - VERSAO 1.4 | SISTEMA FICTICIO PARA ANALISE DE PROJETO
+STOCKLAB - VERSAO 1.5 | SISTEMA FICTICIO PARA ANALISE DE PROJETO
 
 1) Extraia todo o arquivo ZIP para uma pasta no computador.
 2) Abra o arquivo index.html no navegador Google Chrome ou Microsoft Edge.
@@ -24,3 +24,35 @@ utilizar a extensao Live Server do VS Code ou um servidor local HTTP simples.
 
 AVISO
 Software demonstrativo, sem autenticacao e sem backend; nao usar para dados reais.
+
+MODO COMPARTILHADO (Python 3.10+)
+
+Crie uma conta para cada pessoa e inicie o servidor na mesma máquina:
+
+  python3 server.py usuario gestor gestor
+  python3 server.py usuario operador operador
+  python3 server.py servir
+
+Abra http://127.0.0.1:8000 e entre primeiro como gestor para inicializar o
+catálogo da demonstração. O operador consulta o estoque e registra entradas
+e saídas. O gestor também administra o catálogo, o inventário e os backups.
+
+Para acesso de outros computadores, execute "python3 server.py servir
+--host 0.0.0.0" em uma rede de teste e abra o IP da máquina na porta 8000.
+Para usar HTTPS, forneça "--cert certificado.pem --key chave.pem" e acesse
+o endereço HTTPS com um certificado confiável nos computadores clientes.
+
+O banco fica em ~/.stocklab/stocklab.sqlite3 por padrão. Para mudar o caminho,
+passe "--db CAMINHO" antes de "usuario" ou "servir" em todos os comandos.
+O banco compartilhado começa com os dados de demonstração. Os dados de uma
+sessão local anterior continuam no armazenamento daquela sessão.
+
+A área Backups permite revisar, baixar e restaurar cópias JSON. Com o servidor
+ligado, as cópias são criadas automaticamente em intervalos de um dia.
+Guarde um arquivo baixado fora da máquina do servidor para poder recuperar o
+estoque caso o banco seja perdido. Em um banco novo, crie uma conta de gestor,
+entre e selecione "Abrir arquivo de backup" para revisar e restaurar a cópia.
+
+O modo local continua disponível pelo index.html. Ele inclui inventário,
+estoque mínimo, filtros e exportação de histórico. Contas, estoque em rede
+e backups programados são recursos do servidor.
