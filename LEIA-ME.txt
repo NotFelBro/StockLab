@@ -37,22 +37,39 @@ Abra http://127.0.0.1:8000 e entre primeiro como gestor para inicializar o
 catálogo da demonstração. O operador consulta o estoque e registra entradas
 e saídas. O gestor também administra o catálogo, o inventário e os backups.
 
-Para acesso de outros computadores, execute "python3 server.py servir
---host 0.0.0.0" em uma rede de teste e abra o IP da máquina na porta 8000.
-Para usar HTTPS, forneça "--cert certificado.pem --key chave.pem" e acesse
-o endereço HTTPS com um certificado confiável nos computadores clientes.
+Para acesso de outros computadores, inicie o servidor com HTTPS:
+
+  python3 server.py servir --host 0.0.0.0 --cert certificado.pem --key chave.pem
+
+Abra https://IP-DO-SERVIDOR:8000 com um certificado válido para o endereço e
+confiável nos clientes. O HTTP fica restrito ao acesso pela própria máquina.
+O servidor aceita até cinco tentativas de login por endereço IP a cada minuto.
 
 O banco fica em ~/.stocklab/stocklab.sqlite3 por padrão. Para mudar o caminho,
 passe "--db CAMINHO" antes de "usuario" ou "servir" em todos os comandos.
-O banco compartilhado começa com os dados de demonstração. Os dados de uma
-sessão local anterior continuam no armazenamento daquela sessão.
+O banco compartilhado começa com os dados de demonstração. Para migrar seus
+dados, use "Exportar estoque para migração" em Produtos no modo local. Entre
+como gestor no modo compartilhado, abra Backups e escolha o JSON em "Abrir
+backup ou estoque local". Revise a prévia e confirme a restauração para
+substituir o estoque compartilhado. O servidor guarda uma cópia do estoque
+anterior antes da troca.
 
 A área Backups permite revisar, baixar e restaurar cópias JSON. Com o servidor
-ligado, as cópias são criadas automaticamente em intervalos de um dia.
-Guarde um arquivo baixado fora da máquina do servidor para poder recuperar o
-estoque caso o banco seja perdido. Em um banco novo, crie uma conta de gestor,
-entre e selecione "Abrir arquivo de backup" para revisar e restaurar a cópia.
+ligado, o estoque inicializado recebe cópias automáticas diárias em arquivos
+JSON. O caminho padrão é uma pasta com o nome do banco seguido de ".backups".
+Use "servir --backup-dir CAMINHO" para gravar as cópias em outro volume.
+Em um banco novo, crie uma conta de gestor, entre e selecione "Abrir backup
+ou estoque local" para revisar e restaurar uma das cópias automáticas.
+Os arquivos portáteis têm limite de 32 MiB menos 1 KiB, reservado para o
+envelope da requisição de recuperação.
+
+No modo compartilhado, o painel informa o estado da conexão e a última
+atualização. Em caso de divergência, use "Atualizar dados e revisar" no
+formulário para consultar o saldo mais recente e conferir os campos.
 
 O modo local continua disponível pelo index.html. Ele inclui inventário,
 estoque mínimo, filtros e exportação de histórico. Contas, estoque em rede
 e backups programados são recursos do servidor.
+Se os dados locais estiverem inválidos, "Restaurar dados" abre a confirmação
+de recuperação. O navegador guarda a cópia original na chave
+"stocklab.demo.v14.recovery" antes de reiniciar a demonstração.
