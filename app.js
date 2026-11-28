@@ -4,6 +4,12 @@
   const shared = document.documentElement.dataset.shared === 'true';
   let account;
   let revision = 0;
+  let lastSync;
+  let sharedWritePending = false;
+  let draftRefreshPending = false;
+  const backupLimit = 32 * 1024 * 1024 - 1024;
+  const historyPageSize = 25;
+  let historyPage = 1;
   const KEY = 'stocklab.demo.v14';
   const initialData = () => ({
     products: [
@@ -29,29 +35,47 @@
   let data = initialData();
   let savedSnapshot;
   let notifyOnLoad = false;
+  let corruptSnapshot = null;
 
   try {
-    const snapshot = localStorage.getItem(KEY);
-    if (snapshot !== null) {
-      const saved = JSON.parse(snapshot);
-      if (!Array.isArray(saved?.products) || !Array.isArray(saved?.movements)) {
+    savedSnapshot = localStorage.getItem(KEY);
+    if (savedSnapshot !== null) {
+      corruptSnapshot = savedSnapshot;
+      const saved = JSON.parse(savedSnapshot);
+      if (!Array.isArray(saved?.products) || !saved.products.every(product =>
+        Number.isSafeInteger(product?.id) && typeof product.name === 'string' &&
+        typeof product.sku === 'string' && typeof product.category === 'string' &&
+        Number.isFinite(product.price) && Number.isSafeInteger(product.stock) &&
+        (product.active === undefined || typeof product.active === 'boolean')) ||
+        !Array.isArray(saved.movements) || !saved.movements.every(movement => Number.isSafeInteger(movement?.id)) ||
+        (saved.inventories !== undefined && (!Array.isArray(saved.inventories) ||
+          !saved.inventories.every(entry => entry && typeof entry === 'object')))) {
         throw new Error('Dados locais inválidos.');
       }
       data = saved;
+      corruptSnapshot = null;
     }
-    savedSnapshot = snapshot;
   } catch {
     notifyOnLoad = true;
   }
 
-  async function persist(nextData, reportError = notify, action) {
+  async function persist(nextData, reportError = notify, operation) {
     if (shared) {
+      if (sharedWritePending || draftRefreshPending) return false;
+      const dialog = [...document.querySelectorAll('dialog[open]')].at(-1);
+      sharedWritePending = true;
       try {
-        applySharedState(await api('stock', {revision, data: nextData, action}));
+        applySharedState(await api('stock', {revision, operation}));
         return true;
       } catch (error) {
         reportError(error.message);
+        if (error.status === 409) {
+          showConnection('Há dados mais recentes');
+          dialog?.querySelector('.refresh-draft')?.classList.remove('hidden');
+        }
         return false;
+      } finally {
+        sharedWritePending = false;
       }
     }
 
@@ -66,11 +90,20 @@
           reportError('O estoque mudou em outra aba. Confira seus dados e recarregue a página antes de refazer a operação.');
           return false;
         }
+        if (corruptSnapshot !== null) {
+          if (operation?.action !== 'recover-local') {
+            reportError('Os dados locais estão inválidos. Use Restaurar dados para iniciar a recuperação.');
+            return false;
+          }
+          localStorage.setItem(`${KEY}.recovery`, corruptSnapshot);
+        }
 
-        const snapshot = JSON.stringify(nextData);
+        const candidate = typeof nextData === 'function' ? nextData() : nextData;
+        const snapshot = JSON.stringify(candidate);
         localStorage.setItem(KEY, snapshot);
         savedSnapshot = snapshot;
-        data = nextData;
+        corruptSnapshot = null;
+        data = candidate;
         return true;
       });
     } catch {
@@ -80,15 +113,22 @@
   }
   async function api(path, body) {
     let response;
+    let result;
     try {
-      response = await fetch(`/api/${path}`, body === undefined ? {} : {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
-      });
+      const options = {signal: AbortSignal.timeout(path.startsWith('recovery') ? 60000 : 15000)};
+      if (body !== undefined) {
+        Object.assign(options, {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+        });
+      }
+      response = await fetch(`/api/${path}`, options);
+      result = await response.json();
     } catch {
+      showConnection('Sem conexão');
       throw new Error('Não foi possível conectar ao servidor StockLab.');
     }
-    const result = await response.json();
     if (!response.ok) {
+      if (response.status >= 500) showConnection('Servidor indisponível');
       const error = new Error(result.error);
       error.status = response.status;
       throw error;
@@ -96,14 +136,25 @@
     return result;
   }
 
+  function showConnection(status) {
+    if (!shared) return;
+    const last = lastSync ? lastSync.toLocaleString('pt-BR') : 'nenhuma';
+    const message = `${status} · Última atualização: ${last}`;
+    if ($('connection-status').textContent !== message) $('connection-status').textContent = message;
+    $('connection-status').classList.toggle('form-error', status !== 'Conectado');
+  }
+
   function applySharedState(result) {
     data = result.data;
     revision = result.revision;
+    lastSync = new Date();
+    showConnection('Conectado');
   }
 
   function showLogin(message = '') {
     account = null;
     data = null;
+    lastSync = null;
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
     $('workspace').classList.add('hidden');
     $('login-screen').classList.remove('hidden');
@@ -120,7 +171,7 @@
       }
       try {
         const initialized = await api('stock', {
-          revision: result.revision, data: initialData(), action: 'initialize'
+          revision: result.revision, operation: {action: 'initialize', data: initialData()}
         });
         result = {...initialized, user: result.user};
       } catch (error) {
@@ -135,6 +186,9 @@
     $('account-label').textContent = `${account.name} · ${manager ? 'Gestor' : 'Operador'}`;
     $('logout-btn').classList.remove('hidden');
     $('reset-btn').classList.add('hidden');
+    $('export-local-stock').classList.add('hidden');
+    $('deletion-policy').classList.toggle('hidden', !manager);
+    $('connection-status').classList.remove('hidden');
     $('add-btn').classList.toggle('hidden', !manager);
     $('inventory-btn').classList.toggle('hidden', !manager);
     $('backup-tab').classList.toggle('hidden', !manager);
@@ -146,18 +200,72 @@
     tab('inicio');
   }
 
-  async function refreshShared() {
-    if (!account || document.querySelector('dialog[open]')) return;
+  async function refreshShared(allowDraft = false) {
+    if (!account || sharedWritePending || (draftRefreshPending && !allowDraft)) return false;
     const previousAccount = account;
+    const openDialog = [...document.querySelectorAll('dialog[open]')].at(-1);
+    const statusOnly = openDialog && !allowDraft ? '&check=1' : '';
     try {
-      const result = await api('stock');
-      if (account !== previousAccount) return;
-      if (result.revision > revision && !document.querySelector('dialog[open]')) {
+      const result = await api(`stock?revision=${revision}${statusOnly}`);
+      if (account !== previousAccount || result.revision < revision) return false;
+      if (result.revision === revision) {
+        showConnection('Conectado');
+      } else if (result.data && (allowDraft || !document.querySelector('dialog[open]'))) {
         applySharedState(result);
         render();
+      } else {
+        showConnection('Há dados mais recentes');
+        if (openDialog?.open && (openDialog.id !== 'confirmation-dialog' || openDialog.dataset.kind === 'inventory')) {
+          openDialog.querySelector('.refresh-draft')?.classList.remove('hidden');
+        }
       }
+      return true;
     } catch (error) {
       if (error.status === 401 && account === previousAccount) showLogin(error.message);
+      if (allowDraft) throw error;
+      return false;
+    }
+  }
+
+  async function refreshDraft(event) {
+    if (sharedWritePending || draftRefreshPending) return;
+    const button = event.currentTarget;
+    const dialog = button.closest('dialog');
+    const error = dialog.querySelector('.form-error[role="alert"]:not(#move-quantity-error)');
+    button.disabled = true;
+    draftRefreshPending = true;
+    try {
+      if (!await refreshShared(true)) return;
+      if (!dialog.open) return;
+      button.classList.add('hidden');
+      if (dialog.id === 'product-dialog') {
+        const current = data.products.find(product => product.id === Number($('product-id').value));
+        if (current && productDraftBase) fillUnchangedProductFields(current);
+        updateAdjustmentReason();
+      } else {
+        const field = dialog.id === 'movement-dialog' ? 'move-product' : 'inventory-product';
+        const selected = $(field).value;
+        $(field).innerHTML = productOptions();
+        $(field).value = selected;
+        if (field === 'move-product') {
+          updateMovementBalance();
+        } else {
+          if (dialog.id === 'confirmation-dialog') dialog.close();
+          showInventoryDifference();
+          $('inventory-error').textContent = selected && !$(field).value
+            ? 'O produto selecionado ficou indisponível. Selecione um produto ativo.'
+            : 'Dados atualizados. Revise o saldo antes de confirmar a contagem.';
+          return;
+        }
+      }
+      error.textContent = dialog.id === 'movement-dialog' && !$('move-product').value
+        ? 'O produto selecionado ficou indisponível. Selecione um produto ativo.'
+        : 'Dados atualizados. Revise os campos antes de salvar.';
+    } catch (failure) {
+      error.textContent = failure.message;
+    } finally {
+      button.disabled = false;
+      draftRefreshPending = false;
     }
   }
 
@@ -191,11 +299,12 @@
   let currentTab='inicio';
   let notificationTimer;
   function notify(message) { const el=$('toast'); el.textContent=message; el.classList.add('visible'); clearTimeout(notificationTimer); notificationTimer=setTimeout(()=>el.classList.remove('visible'),3500); }
-  function tab(name){ currentTab=name; for(const b of document.querySelectorAll('.nav-link')) b.classList.toggle('active',b.dataset.tab===name); for(const s of document.querySelectorAll('.tab-content')) s.classList.toggle('hidden',s.id!==`tab-${name}`); const titles={inicio:['Visão geral','Visão geral do estoque','Acompanhe os produtos, o saldo disponível e as últimas movimentações.'],produtos:['Produtos','Catálogo de produtos','Cadastre e mantenha as informações dos itens comercializados.'],movimentacoes:['Movimentações','Entradas e saídas','Consulte o histórico de movimentações e registre novas operações.'],backups:['Backups','Cópias de segurança','Revise as cópias de segurança do estoque.'],sobre:['Sobre o sistema','Conheça o StockLab','Informações para a equipe responsável pela evolução desta solução.']}; const [crumb,title,desc]=titles[name]; $('crumb').textContent=crumb;$('page-title').textContent=title;$('page-description').textContent=desc;render(); if (name === 'backups') loadBackups(); }
+  function tab(name){ currentTab=name; for(const b of document.querySelectorAll('.nav-link')) b.classList.toggle('active',b.dataset.tab===name); for(const s of document.querySelectorAll('.tab-content')) s.classList.toggle('hidden',s.id!==`tab-${name}`); const titles={inicio:['Visão geral','Visão geral do estoque','Acompanhe os produtos, o saldo registrado e as últimas movimentações.'],produtos:['Produtos','Catálogo de produtos','Cadastre e mantenha as informações dos itens comercializados.'],movimentacoes:['Movimentações','Entradas e saídas','Consulte o histórico de movimentações e registre novas operações.'],backups:['Backups','Cópias de segurança','Revise as cópias de segurança do estoque.'],sobre:['Sobre o sistema','Conheça o StockLab','Informações para a equipe responsável pela evolução desta solução.']}; const [crumb,title,desc]=titles[name]; $('crumb').textContent=crumb;$('page-title').textContent=title;$('page-description').textContent=desc;render(); if (name === 'backups') loadBackups(); }
   const minimumOf = product => product.minimum ?? 5;
-  const needsRestock = product => product.stock < minimumOf(product);
+  const isActive = product => product.active !== false;
+  const needsRestock = product => isActive(product) && product.stock < minimumOf(product);
   const mayManage = () => !shared || account?.role === 'gestor';
-  const status = p => p.stock===0 ? ['Sem estoque','zero'] : needsRestock(p) ? ['Estoque baixo','low'] : ['Disponível','good'];
+  const status = p => !isActive(p) ? ['Inativo', 'inactive'] : p.stock===0 ? ['Sem estoque','zero'] : needsRestock(p) ? ['Estoque baixo','low'] : ['Disponível','good'];
   function movementDetails(movement) {
     if (movement.type === 'ajuste') {
       return {label: 'Ajuste', icon: '↔', sign: movement.quantity > 0 ? '+' : '', style: 'low'};
@@ -206,9 +315,11 @@
     return {label: 'Entrada', icon: '↙', sign: '+', style: 'good'};
   }
 
+  const nextId = items => items.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+
   function appendMovement(product, type, quantity, note, responsible = account?.name) {
     const movement = {
-      id: Math.max(0, ...data.movements.map(item => item.id)) + 1,
+      id: nextId(data.movements),
       productId: product.id,
       product: product.name,
       type,
@@ -251,17 +362,27 @@
     const query = normalizeSearch($('search-input').value);
     const category = $('category-filter').value;
     const replenish = $('replenishment-filter').checked;
+    const state = $('product-state-filter').value;
 
     return data.products.filter(product =>
       (!category || product.category === category) && (!replenish || needsRestock(product)) &&
+      (!state || isActive(product) === (state === 'active')) &&
       (normalizeSearch(product.name).includes(query) || normalizeSearch(product.sku).includes(query))
     );
   }
 
-  function renderProducts(){let products=filtered(); $('table-summary').textContent=`Exibindo ${products.length} de ${data.products.length} produto(s)`;$('product-table').innerHTML=products.length?products.map(p=>{const[s,c]=status(p);return `<tr><td><strong>${escape(p.name)}</strong><small>${escape(p.sku)}</small></td><td>${escape(p.category)}</td><td>${money(p.price)}</td><td>${number(p.stock)}</td><td>${number(minimumOf(p))}</td><td><span class="state-badge ${c}">${s}</span></td><td>${mayManage() ? `<div class="table-actions"><button type="button" data-edit="${p.id}">Editar</button><button type="button" class="danger" data-remove="${p.id}">Excluir</button></div>` : '—'}</td></tr>`}).join(''):'<tr><td colspan="7" style="text-align:center;padding:35px">Nenhum produto encontrado.</td></tr>'; }
+  function renderProducts(){let products=filtered(); $('table-summary').textContent=`Exibindo ${products.length} de ${data.products.length} produto(s)`;$('product-table').innerHTML=products.length?products.map(p=>{const[s,c]=status(p);return `<tr><td><strong>${escape(p.name)}</strong><small>${escape(p.sku)}</small></td><td>${escape(p.category)}</td><td>${money(p.price)}</td><td>${number(p.stock)}</td><td>${number(minimumOf(p))}</td><td><span class="state-badge ${c}">${s}</span></td><td>${mayManage() ? `<div class="table-actions"><button type="button" data-edit="${p.id}">Editar</button></div>` : '—'}</td></tr>`}).join(''):'<tr><td colspan="7" style="text-align:center;padding:35px">Nenhum produto encontrado.</td></tr>'; }
   function renderMovements() {
     const movements = filteredMovements();
-    $('movement-table').innerHTML = movements.length ? movements.map(movement => {
+    const pages = Math.max(1, Math.ceil(movements.length / historyPageSize));
+    historyPage = Math.min(historyPage, pages);
+    const offset = (historyPage - 1) * historyPageSize;
+    $('history-pagination').classList.toggle('hidden', pages < 2);
+    $('history-page-status').textContent = `Página ${historyPage} de ${pages} · ${movements.length} movimentações`;
+    $('history-prev').disabled = historyPage === 1;
+    $('history-next').disabled = historyPage === pages;
+    const visible = movements.slice(offset, offset + historyPageSize);
+    $('movement-table').innerHTML = visible.length ? visible.map(movement => {
       const {label, style} = movementDetails(movement);
       const date = new Date(movement.date).toLocaleString('pt-BR');
       const quantity = movement.type === 'ajuste' && movement.quantity > 0
@@ -270,7 +391,7 @@
 
       return `<tr>
         <td>${date}</td>
-        <td><strong>${escape(movement.product)}</strong></td>
+        <td><strong>${escape(movement.product)}</strong>${movement.productId ? '' : '<small>Sem vínculo com o cadastro</small>'}</td>
         <td><span class="state-badge ${style}">${label}</span></td>
         <td>${quantity}</td>
         <td>${escape(movement.note || '—')}</td>
@@ -283,11 +404,27 @@
     const id = Number($('product-id').value);
     const product = data.products.find(item => item.id === id);
     const stock = $('input-stock').value;
-    const needsReason = Boolean(product && stock !== '' && Number(stock) !== product.stock);
+    const needsReason = Boolean(product && $('input-state').value === 'active' && stock !== '' && Number(stock) !== product.stock);
 
     $('adjustment-reason-field').hidden = !needsReason;
     $('input-adjustment-reason').disabled = !needsReason;
     $('input-adjustment-reason').required = needsReason;
+  }
+
+  let productDraftBase;
+  const productFields = product => ({
+    name: product?.name ?? '', sku: product?.sku ?? '', category: product?.category ?? 'Informática',
+    price: product?.price ?? '', stock: product?.stock ?? '', minimum: product ? minimumOf(product) : 5,
+    state: product && !isActive(product) ? 'inactive' : 'active'
+  });
+
+  function fillUnchangedProductFields(product) {
+    const latest = productFields(product);
+    for (const [field, value] of Object.entries(latest)) {
+      const input = $(`input-${field}`);
+      if (input.value === String(productDraftBase[field])) input.value = value;
+    }
+    productDraftBase = latest;
   }
 
   function openProduct(id) {
@@ -296,12 +433,10 @@
     const product = data.products.find(item => item.id === id);
     $('product-dialog-title').textContent = product ? 'Editar produto' : 'Novo produto';
     $('product-id').value = product?.id ?? '';
-    $('input-name').value = product?.name ?? '';
-    $('input-sku').value = product?.sku ?? '';
-    $('input-category').value = product?.category ?? 'Informática';
-    $('input-price').value = product?.price ?? '';
-    $('input-stock').value = product?.stock ?? '';
-    $('input-minimum').value = product ? minimumOf(product) : 5;
+    $('product-state-field').hidden = !product;
+    productDraftBase = productFields(product);
+    for (const [field, value] of Object.entries(productDraftBase)) $(`input-${field}`).value = value;
+    $('product-dialog').querySelector('.refresh-draft').classList.add('hidden');
     updateAdjustmentReason();
     $('product-dialog').showModal();
   }
@@ -318,6 +453,7 @@
     const price = Number($('input-price').value);
     const stock = Number($('input-stock').value);
     const minimum = Number($('input-minimum').value);
+    const active = !id || $('input-state').value === 'active';
 
     if (!name || !sku || !Number.isFinite(price) || price < 0 || !Number.isSafeInteger(stock) || stock < 0 ||
         !Number.isSafeInteger(minimum) || minimum < 0) {
@@ -329,24 +465,36 @@
       reportError('Este produto não está mais no catálogo.');
       return;
     }
-
-    let movements = data.movements;
-    if (original && stock !== original.stock) {
-      const reason = $('input-adjustment-reason').value.trim();
-      if (!reason) {
-        reportError('Informe o motivo do ajuste de estoque.');
-        $('input-adjustment-reason').focus();
-        return;
-      }
-      movements = appendMovement(original, 'ajuste', stock - original.stock, reason);
+    const skuKey = normalizeSearch(sku);
+    if (skuKey !== normalizeSearch(original?.sku ?? '') &&
+        data.products.some(product => normalizeSearch(product.sku) === skuKey)) {
+      reportError('Este SKU já está em uso. Informe outro código.');
+      $('input-sku').focus();
+      return;
     }
 
-    const fields = {name, sku, category, price, stock, minimum};
-    const products = id
-      ? data.products.map(product => product.id === id ? {...product, ...fields} : product)
-      : [...data.products, {id: Math.max(0, ...data.products.map(product => product.id)) + 1, ...fields}];
+    const reason = $('input-adjustment-reason').value.trim();
+    if (original && stock !== original.stock && !active) {
+      reportError('Mantenha a quantidade atual ou selecione Ativo para ajustar o estoque.');
+      return;
+    }
+    if (original && stock !== original.stock && !reason) {
+      reportError('Informe o motivo do ajuste de estoque.');
+      $('input-adjustment-reason').focus();
+      return;
+    }
 
-    if (!await persist({...data, products, movements}, reportError, 'product')) return;
+    const fields = {name, sku, category, price, stock, minimum, active};
+    const candidate = () => {
+      const movements = original && stock !== original.stock
+        ? appendMovement(original, 'ajuste', stock - original.stock, reason) : data.movements;
+      const products = id
+        ? data.products.map(product => product.id === id ? {...product, ...fields} : product)
+        : [...data.products, {id: nextId(data.products), ...fields}];
+      return {...data, products, movements};
+    };
+
+    if (!await persist(candidate, reportError, {action: 'product', productId: id || null, fields, note: reason})) return;
     render();
     $('product-dialog').close();
     notify(id ? 'Produto atualizado.' : 'Produto cadastrado.');
@@ -361,31 +509,18 @@
     $('confirmation-message').textContent = message;
     $('confirmation-submit').textContent = label;
     $('confirmation-error').textContent = '';
+    dialog.querySelector('.refresh-draft').classList.add('hidden');
     confirmedAction = action;
     dialog.showModal();
   }
 
-  function requestProductRemoval(id) {
-    const product = data.products.find(item => item.id === id);
-    if (!product) return;
-
-    openConfirmation({
-      kind: 'delete',
-      title: 'Excluir produto?',
-      message: `Tem certeza de que deseja excluir "${product.name}" (SKU ${product.sku})?`,
-      label: 'Confirmar exclusão',
-      action: async reportError => {
-        reportError('Exclusão indisponível até a definição da política de exclusão de produtos.');
-        return false;
-      }
-    });
-  }
-
   async function restoreDemoData(reportError) {
-    if (!await persist(initialData(), reportError)) return false;
+    if (!await persist(initialData(), reportError, {action: 'recover-local'})) return false;
 
+    $('local-recovery').classList.add('hidden');
     $('search-input').value = '';
     $('category-filter').value = '';
+    $('product-state-filter').value = '';
     $('replenishment-filter').checked = false;
     render();
     notify('Dados da demonstração restaurados.');
@@ -418,18 +553,19 @@
   }
 
   function productOptions() {
-    return data.products.map(product =>
+    return data.products.filter(isActive).map(product =>
       `<option value="${product.id}">${escape(product.name)} · ${escape(product.sku)}</option>`
     ).join('');
   }
 
   function openMovement() {
-    if (!data.products.length) {
-      notify('Cadastre um produto antes de movimentar.');
+    if (!data.products.some(isActive)) {
+      notify('É necessário ter um produto ativo para movimentar.');
       return;
     }
     $('movement-form').reset();
     $('movement-error').textContent = '';
+    $('movement-dialog').querySelector('.refresh-draft').classList.add('hidden');
     $('move-product').innerHTML = productOptions();
     updateMovementBalance();
     $('movement-dialog').showModal();
@@ -446,7 +582,7 @@
     const quantity = Number($('move-quantity').value);
     const note = $('move-note').value.trim();
     const product = data.products.find(item => item.id === id);
-    if (!product || !['entrada', 'saida'].includes(type)) {
+    if (!product || !isActive(product) || !['entrada', 'saida'].includes(type)) {
       reportError('Verifique os dados da movimentação.');
       return;
     }
@@ -462,9 +598,13 @@
       return;
     }
 
-    const products = data.products.map(item => item.id === id ? {...item, stock} : item);
-    const movements = appendMovement(product, type, quantity, note);
-    if (!await persist({...data, products, movements}, reportError, 'movement')) return;
+    const candidate = () => ({
+      ...data,
+      products: data.products.map(item => item.id === id ? {...item, stock} : item),
+      movements: appendMovement(product, type, quantity, note)
+    });
+    if (!await persist(candidate, reportError, {action: 'movement', productId: id, type, quantity, note})) return;
+    historyPage = 1;
     render();
     $('movement-dialog').close();
     notify('Movimentação registrada com sucesso.');
@@ -473,6 +613,10 @@
     const date = new Date(value);
     const pad = part => String(part).padStart(2, '0');
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+
+  function historyProductKey(movement) {
+    return movement.productId ? String(movement.productId) : `legacy:${movement.product}`;
   }
 
   function filteredMovements() {
@@ -487,7 +631,7 @@
     return data.movements.filter(movement => {
       const date = localDay(movement.date);
       return (!start || date >= start) && (!end || date <= end) &&
-        (!product || String(movement.productId) === product) && (!type || movement.type === type);
+        (!product || historyProductKey(movement) === product) && (!type || movement.type === type);
     }).reverse();
   }
 
@@ -495,13 +639,17 @@
     const select = $('history-product');
     const selected = select.value;
     const products = new Map();
+    let hasLegacy = false;
     for (const movement of data.movements) {
-      if (movement.productId) products.set(movement.productId, movement.product);
+      if (!movement.productId) hasLegacy = true;
+      const label = movement.productId ? movement.product : `${movement.product} (histórico legado)`;
+      products.set(historyProductKey(movement), label);
     }
-    for (const product of data.products) products.set(product.id, `${product.name} · ${product.sku}`);
+    for (const product of data.products) products.set(String(product.id), `${product.name} · ${product.sku}`);
     select.innerHTML = '<option value="">Todos</option>' +
       [...products].map(([id, name]) => `<option value="${escape(id)}">${escape(name)}</option>`).join('');
-    select.value = products.has(Number(selected)) ? selected : '';
+    select.value = products.has(selected) ? selected : '';
+    $('history-legacy-note').classList.toggle('hidden', !hasLegacy);
   }
 
   function renderInventories() {
@@ -517,12 +665,15 @@
   }
 
   function inventoryProduct() {
-    return data.products.find(product => product.id === Number($('inventory-product').value));
+    return data.products.find(product => product.id === Number($('inventory-product').value) && isActive(product));
   }
 
   function showInventoryDifference() {
     const product = inventoryProduct();
-    if (!product) return;
+    if (!product) {
+      $('inventory-comparison').textContent = '';
+      return;
+    }
     const count = $('inventory-count').value;
     const difference = Number(count) - product.stock;
     $('inventory-comparison').textContent = `Saldo no sistema: ${number(product.stock)}.` +
@@ -530,12 +681,13 @@
   }
 
   function openInventory() {
-    if (!data.products.length) {
-      notify('Cadastre um produto antes de conferir o inventário.');
+    if (!data.products.some(isActive)) {
+      notify('É necessário ter um produto ativo para conferir o inventário.');
       return;
     }
     $('inventory-form').reset();
     $('inventory-error').textContent = '';
+    $('inventory-dialog').querySelector('.refresh-draft').classList.add('hidden');
     $('inventory-product').innerHTML = productOptions();
     $('inventory-responsible-field').classList.toggle('hidden', shared);
     $('inventory-responsible').required = !shared;
@@ -556,22 +708,22 @@
     }
 
     const difference = count - product.stock;
-    const record = {
-      productId: product.id, product: product.name, previous: product.stock, counted: count,
-      reason, responsible, date: new Date().toISOString()
-    };
-    const products = data.products.map(item => item === product ? {...item, stock: count} : item);
-    const movements = difference === 0
-      ? data.movements
-      : appendMovement(product, 'ajuste', difference, reason, responsible);
-    const candidate = {...data, products, movements, inventories: [...(data.inventories ?? []), record]};
+    const candidate = () => ({
+      ...data,
+      products: data.products.map(item => item === product ? {...item, stock: count} : item),
+      movements: difference === 0 ? data.movements : appendMovement(product, 'ajuste', difference, reason, responsible),
+      inventories: [...(data.inventories ?? []), {
+        productId: product.id, product: product.name, previous: product.stock, counted: count,
+        reason, responsible, date: new Date().toISOString()
+      }]
+    });
     openConfirmation({
-      kind: 'restore',
+      kind: 'inventory',
       title: 'Confirmar contagem de inventário?',
       message: `${product.name} · saldo atual: ${number(product.stock)}, contagem: ${number(count)}, diferença: ${difference > 0 ? '+' : ''}${number(difference)}. Motivo: ${reason}. Responsável: ${responsible}.`,
       label: 'Salvar contagem',
       action: async reportError => {
-        if (!await persist(candidate, reportError, 'inventory')) return false;
+        if (!await persist(candidate, reportError, {action: 'inventory', productId: product.id, count, note: reason})) return false;
         $('inventory-dialog').close();
         render();
         notify('Contagem registrada.');
@@ -581,26 +733,32 @@
   }
 
   let reviewedBackup;
+  let backupReviewRequest = 0;
+  let backupListRequest = 0;
 
   function clearBackupReview() {
+    backupReviewRequest += 1;
     reviewedBackup = null;
     $('backup-review').classList.add('hidden');
   }
 
   async function loadBackups() {
+    clearBackupReview();
+    const request = backupReviewRequest;
+    const listRequest = ++backupListRequest;
+    $('backup-error').textContent = '';
     try {
       const backups = await api('backups');
+      if (listRequest !== backupListRequest) return;
       const select = $('backup-list');
-      clearBackupReview();
       select.innerHTML = backups.map(backup =>
         `<option value="${backup.id}">${backupDate(backup.created)}</option>`
       ).join('');
       $('backup-last').textContent = backups.length
         ? `Último backup: ${backupDate(backups[0].created)}` : 'Nenhum backup disponível.';
       $('backup-preview').disabled = backups.length === 0;
-      $('backup-error').textContent = '';
     } catch (error) {
-      $('backup-error').textContent = error.message;
+      if (request === backupReviewRequest) $('backup-error').textContent = error.message;
     }
   }
 
@@ -620,24 +778,25 @@
     const selected = $('backup-list').value;
     if (!selected) return;
     clearBackupReview();
+    const request = backupReviewRequest;
     $('backup-error').textContent = '';
     try {
       const backup = await api(`backups/${selected}`);
-      if ($('backup-list').value !== selected) return;
-      renderBackupPreview(backup);
+      if (request === backupReviewRequest) renderBackupPreview(backup);
     } catch (error) {
-      $('backup-error').textContent = error.message;
+      if (request === backupReviewRequest) $('backup-error').textContent = error.message;
     }
   }
 
   function renderBackupPreview(backup) {
     reviewedBackup = backup;
     const {products, movements, inventories = []} = backup.data;
-    $('backup-summary').textContent = `Cópia de ${backupDate(backup.created)} com ${products.length} produto(s), ${movements.length} movimentação(ões) e ${inventories.length} contagem(ns).`;
+    $('backup-summary').textContent = `Cópia de ${backupDate(backup.created)} com ${products.length} produto(s), ${movements.length} movimentação(ões) e ${inventories.length} contagem(ns).` +
+      (movements.length > historyPageSize ? ` A prévia mostra as ${historyPageSize} movimentações mais recentes.` : '');
     $('backup-products').innerHTML = products.map(product =>
-      `<li>${escape(product.name)} · ${escape(product.sku)} · ${number(product.stock)} unidade(s)</li>`
+      `<li>${escape(product.name)} · ${escape(product.sku)} · ${number(product.stock)} unidade(s) · ${isActive(product) ? 'Ativo' : 'Inativo'}</li>`
     ).join('');
-    $('backup-movements').innerHTML = movements.map(movement =>
+    $('backup-movements').innerHTML = movements.slice(-historyPageSize).reverse().map(movement =>
       `<li>${escape(movement.product)} · ${movementDetails(movement).label} · ${number(movement.quantity)} · ${new Date(movement.date).toLocaleString('pt-BR')}</li>`
     ).join('');
     $('backup-review').classList.remove('hidden');
@@ -647,21 +806,45 @@
     const input = $('backup-file');
     const file = input.files[0];
     if (!file) return;
+    input.value = '';
     clearBackupReview();
+    const request = backupReviewRequest;
     $('backup-error').textContent = '';
     try {
-      if (file.size > 7 * 1024 * 1024) throw new Error('O arquivo de backup é muito grande.');
+      if (file.size > backupLimit) throw new Error('O arquivo de backup é muito grande.');
       let archive;
       try {
         archive = JSON.parse(await file.text());
       } catch {
         throw new Error('O arquivo selecionado não contém um backup JSON válido.');
       }
-      renderBackupPreview(await api('recovery/preview', {backup: archive}));
+      const backup = await api('recovery/preview', {backup: archive});
+      if (request === backupReviewRequest) renderBackupPreview(backup);
     } catch (error) {
-      $('backup-error').textContent = error.message;
-    } finally {
-      input.value = '';
+      if (request === backupReviewRequest) $('backup-error').textContent = error.message;
+    }
+  }
+
+  async function exportLocalStock() {
+    if (corruptSnapshot !== null || savedSnapshot === undefined) {
+      notify('Recupere os dados locais antes de exportar o estoque.');
+      return;
+    }
+    try {
+      if (localStorage.getItem(KEY) !== savedSnapshot) {
+        notify('O estoque mudou em outra aba. Recarregue a página antes de exportar.');
+        return;
+      }
+      const payload = JSON.stringify(data);
+      const bytes = new TextEncoder().encode(payload);
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      const checksum = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      const archive = {format: 'stocklab-backup-v1', created: Math.floor(Date.now() / 1000), payload, checksum};
+      const file = new Blob([JSON.stringify(archive)], {type: 'application/json'});
+      if (file.size > backupLimit) throw new Error('O estoque excede o tamanho recuperável de um backup.');
+      downloadFile(`stocklab-local-${archive.created}.json`, file);
+    } catch (error) {
+      notify(error.message || 'Não foi possível exportar o estoque local.');
     }
   }
 
@@ -718,8 +901,8 @@
   }
 
   function exportCsv() {
-    const header = ['Código', 'Nome', 'Categoria', 'Preço', 'Estoque', 'Estoque mínimo'];
-    const rows = filtered().map(p => [p.sku, p.name, p.category, p.price, p.stock, minimumOf(p)]);
+    const header = ['Código', 'Nome', 'Categoria', 'Preço', 'Estoque', 'Estoque mínimo', 'Estado'];
+    const rows = filtered().map(p => [p.sku, p.name, p.category, p.price, p.stock, minimumOf(p), isActive(p) ? 'Ativo' : 'Inativo']);
     downloadCsv('stocklab-produtos.csv', [header, ...rows]);
   }
 
@@ -738,8 +921,12 @@
   document.querySelectorAll('[data-open-tab]').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.openTab)));
   document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.close).close()));
   $('add-btn').addEventListener('click',()=>openProduct());$('product-form').addEventListener('submit',saveProduct);
-  $('product-table').addEventListener('click',e=>{const edit=e.target.closest('[data-edit]'),remove=e.target.closest('[data-remove]');if(edit)openProduct(Number(edit.dataset.edit));if(remove)requestProductRemoval(Number(remove.dataset.remove));});
+  $('product-table').addEventListener('click', event => {
+    const edit = event.target.closest('[data-edit]');
+    if (edit) openProduct(Number(edit.dataset.edit));
+  });
   $('input-stock').addEventListener('input', updateAdjustmentReason);
+  $('input-state').addEventListener('change', updateAdjustmentReason);
   $('search-input').addEventListener('input',renderProducts);$('category-filter').addEventListener('change',renderProducts);
   $('move-btn').addEventListener('click',openMovement);$('movement-form').addEventListener('submit',saveMovement);
   $('export-btn').addEventListener('click',exportCsv);
@@ -750,19 +937,29 @@
     openConfirmation({
       kind: 'restore',
       title: 'Restaurar os dados iniciais da demonstração?',
-      message: 'As alterações feitas neste navegador serão perdidas.',
+      message: corruptSnapshot === null
+        ? 'As alterações feitas neste navegador serão perdidas.'
+        : 'Os dados inválidos serão preservados em uma cópia local antes de reiniciar a demonstração.',
       label: 'Restaurar dados',
       action: restoreDemoData
     });
   });
   $('confirmation-form').addEventListener('submit', submitConfirmation);
+  document.querySelectorAll('.refresh-draft').forEach(button => button.addEventListener('click', refreshDraft));
   $('confirmation-dialog').addEventListener('cancel', event => {
     if ($('confirmation-submit').disabled) event.preventDefault();
   });
   $('replenishment-filter').addEventListener('change', renderProducts);
+  $('product-state-filter').addEventListener('change', renderProducts);
   for (const id of ['history-start', 'history-end', 'history-product', 'history-type']) {
-    $(id).addEventListener('change', renderMovements);
+    $(id).addEventListener('change', () => {
+      historyPage = 1;
+      renderMovements();
+    });
   }
+  $('history-prev').addEventListener('click', () => { historyPage -= 1; renderMovements(); });
+  $('history-next').addEventListener('click', () => { historyPage += 1; renderMovements(); });
+  $('export-local-stock').addEventListener('click', exportLocalStock);
   $('history-export').addEventListener('click', exportMovements);
   $('inventory-btn').addEventListener('click', openInventory);
   $('inventory-form').addEventListener('submit', reviewInventory);
@@ -779,9 +976,12 @@
   if (shared) {
     $('workspace').classList.add('hidden');
     loadShared().catch(error => showLogin(error.status === 401 ? '' : error.message));
-    setInterval(refreshShared, 5000);
+    setInterval(() => refreshShared(), 5000);
+    window.addEventListener('offline', () => showConnection('Sem conexão'));
+    window.addEventListener('online', () => refreshShared());
   } else {
     render();
+    $('local-recovery').classList.toggle('hidden', corruptSnapshot === null);
     if (notifyOnLoad) notify('Não foi possível carregar os dados locais.');
   }
 })();
