@@ -1435,3 +1435,132 @@ O CSS reutiliza os painéis, botões e diálogos do StockLab no login, nos filtr
 - API e SQLite em memória. Foram verificados login, sessão, permissões, gravação de saldo e histórico, rejeição de revisão antiga, inventário com e sem diferença, rejeição de backup adulterado, revisão e restauração de cópia portátil.
 - Interface e armazenamento simulados. Foram verificados revisão de contagem, registro do ajuste, alerta de reposição, filtros de histórico e correspondência entre tabela e CSV.
 - A abertura do servidor via socket e a navegação entre dois computadores permanecem pendentes de teste neste ambiente.
+
+## 12. Revisão de implementação da Aula 03 — 27/11/2026
+
+A revisão usou Chrome em um perfil temporário com os dados de demonstração e duas abas abertas pelo `index.html`. O modo compartilhado foi executado em HTTP local com contas de teste e um banco SQLite temporário. No Trello, os cinco cartões estavam em **Em andamento** e atribuídos a **delima**.
+
+| Demanda | Arquivos conferidos | Evidência e resultado |
+| --- | --- | --- |
+| [D1 — Saídas de estoque](https://trello.com/c/ESnk0MlX) | `app.js`, `index.html`, `styles.css`, `server.py` | Uma saída de 8 unidades com saldo 7 manteve o diálogo aberto, exibiu o aviso no campo **Quantidade** e preservou os dados. Uma saída de 1 baixou o saldo para 6 e entrou no histórico. A saída também funcionou com perfil operador no modo compartilhado. |
+| [D2 — Preço e valor do estoque](https://trello.com/c/XZz2sgY8) | `app.js`, `index.html`, `server.py` | O total inicial foi R$ 25.072,00. Com o notebook a R$ 100,00 e saldo 5, o total local passou a R$ 5.272,70 e permaneceu após recarga. A edição de preço também foi aceita no modo compartilhado. |
+| [D3 — Gravação local](https://trello.com/c/O7ua8kv9) | `app.js`, `index.html`, `server.py` | A segunda aba recebeu aviso de conflito e preservou o saldo gravado pela primeira. Uma falha de gravação simulada preservou o saldo e o formulário preenchido. A nova tentativa gravou com sucesso. O servidor também rejeitou uma revisão antiga e a recarga mostrou o saldo atualizado. |
+| [D4 — Histórico e exclusão](https://trello.com/c/WpxohIT0) | `app.js`, `index.html`, `styles.css`, `server.py` | A edição de saldo exigiu motivo e gerou ajuste de +4 com ID do produto. O histórico por ID continuou acessível após renomear o item. O diálogo informou nome e SKU e permitiu cancelar. Confirmar manteve o produto no catálogo conforme a política pendente. O filtro de registros legados precisou da correção abaixo. |
+| [D5 — Busca e SKU](https://trello.com/c/1JXeBNm6) | `app.js`, `index.html` | As buscas por `  nOtEbOoK  ` e `inf-101` encontraram o item correto. Um segundo cadastro com `INF-101` foi aceito no teste. A regra de unicidade continua pendente de confirmação com o cliente. |
+
+### Correção aplicada em D4
+
+1. **Cartão e responsável** — [D4](https://trello.com/c/WpxohIT0), delima.
+2. **Antes** — O filtro por produto omitia movimentos antigos sem `productId`. O registro “Venda balcão” do Mouse sem fio Pro aparecia em **Todos**, mas desaparecia ao selecionar o produto.
+3. **Mudança** — Em [app.js](app.js), o filtro passou a oferecer **Mouse sem fio Pro (histórico legado)** e opções equivalentes para os demais nomes históricos sem ID. A mesma seleção vale para a tabela e para o CSV.
+4. **Motivo** — O nome registrado permite consultar a movimentação sem atribuir um ID incerto ou reescrever o histórico gravado.
+5. **Conferência** — O lançamento voltou a aparecer ao selecionar a opção legada no Chrome, nos modos local e compartilhado. No modo local a exportação filtrada também incluiu o lançamento.
+
+A regressão incluiu inventário com ajuste de saldo, alerta de reposição, datas invertidas no filtro, conteúdo do CSV filtrado, restauração da demonstração, login de gestor e operador e criação, revisão e restauração de backup no servidor. Os cenários executados não geraram exceções JavaScript não tratadas.
+
+**Pendências da entrega** — Confirmar com o cliente a política de exclusão de produtos (D4) e a unicidade de SKU (D5). O teste compartilhado foi feito em localhost. A validação entre computadores distintos continua pendente.
+
+## 13. Implementação dos cartões priorizados — 27/11/2026
+
+Os três cartões estão atribuídos a **delima** no Trello. Os testes usaram um Chrome de teste, contas fictícias e bancos temporários.
+
+### Recuperação de dados locais corrompidos
+
+- **Cartão** — [Dados locais corrompidos impedem até a restauração](https://trello.com/c/ewdrGx9f).
+- **Antes** — O carregamento de dados inválidos caía na demonstração. A própria restauração ficava bloqueada pela falta de uma referência para conferir a gravação.
+- **Mudança** — Em [app.js](app.js) e [index.html](index.html), a aplicação retém o conteúdo bruto, avisa da corrupção e exige confirmação em **Restaurar dados**. Com o bloqueio entre abas, verifica se o conteúdo mudou, guarda uma cópia na chave `stocklab.demo.v14.recovery` e só então grava a demonstração. Se a cópia não puder ser salva, o valor original permanece na chave principal.
+- **Motivo** — Evitar que uma edição comum sobrescreva o conteúdo inválido e preservar uma cópia para inspeção.
+- **Conferência** — Com JSON inválido, o Chrome mostrou o aviso e bloqueou uma movimentação. Cancelar a confirmação preservou o original intacto. Confirmar guardou o conteúdo bruto e reiniciou o estoque com saldo inicial de 7 unidades. A chave de recuperação guarda a cópia mais recente.
+
+### Backup automático fora do banco principal
+
+- **Cartão** — [Os backups automáticos ficam no mesmo banco do estoque](https://trello.com/c/QKu2XIcb).
+- **Antes** — Perder o SQLite podia levar junto as cópias automáticas.
+- **Mudança** — [server.py](server.py) grava um arquivo JSON diário com a verificação de integridade já usada na restauração. O arquivo é concluído antes de aparecer com o nome final. As cópias internas continuam disponíveis na interface. O diretório externo é configurável por `--backup-dir` e, por padrão, fica na pasta ao lado do banco, com sufixo `.backups`. [LEIA-ME.txt](LEIA-ME.txt)
+- **Motivo** — Permitir recuperar o estoque sem acesso ao SQLite original. A opção de diretório permite destinar os arquivos a outro volume.
+- **Conferência** — O agendador gerou um JSON ao iniciar com estoque preenchido. O gestor abriu esse arquivo pela interface de um banco novo, revisou e restaurou a cópia. O estoque restaurado manteve saldo 2, preço R$ 100,00 e a última saída de 4 unidades. Foi verificada a primeira execução do agendador. A janela diária de 24 horas ainda não foi observada em tempo real.
+
+### Modo compartilhado, HTTPS e tentativas de login
+
+- **Cartão** — [O modo compartilhado ainda precisa de validação entre dois computadores](https://trello.com/c/34BHShHK).
+- **Antes** — O servidor podia escutar na rede sem HTTPS e aceitava tentativas de login sem limite.
+- **Mudança** — [server.py](server.py) exige certificado e chave para servir fora de loopback e aplica um limite de cinco tentativas de login por minuto por IP. O contador vale para o processo em execução. O comando atualizado está em [LEIA-ME.txt](LEIA-ME.txt).
+- **Motivo** — Proteger as credenciais em trânsito e reduzir a frequência de tentativas de login.
+- **Conferência** — Duas sessões locais, uma de gestor e outra de operador, tentaram retirar 4 unidades em paralelo com saldo 6. Uma saída foi registrada e a outra recebeu conflito, preservando saldo 2. O operador recebeu HTTP 403 ao acessar backups. A queda de conexão simulada preservou o formulário e mostrou erro sem gravar a saída. A sexta tentativa de login recebeu HTTP 429. O servidor recusou a inicialização em `0.0.0.0` sem certificado e respondeu em HTTPS local com certificado de teste.
+- **Pendente** — Repetir o cenário em dois computadores físicos na mesma rede, com certificado válido para o endereço do servidor e confiável nos dois clientes. A simulação em localhost já cobriu a concorrência e a queda de conexão no navegador.
+
+A regressão repetiu D1–D5 e os cenários locais e compartilhados da seção 12. O cartão planejado sobre filtro de histórico sem ID já tem a correção documentada naquela seção.
+
+## 14. Implementação dos cartões planejados — 27/11/2026
+
+Os cinco cartões foram revisados com os critérios do Trello e das checklists. Responsável registrado nos cartões: **delima**. Os testes em Chrome usaram perfis, contas e bancos temporários.
+
+### Gravação por operação, paginação e limites de backup
+
+- **Cartão** — [O aplicativo envia o histórico inteiro a cada gravação](https://trello.com/c/k6RxZe4M).
+- **Antes** — Uma alteração comum enviava o catálogo e o histórico completos. A consulta mostrava todas as linhas juntas e o limite de abertura de um backup era menor que o tamanho de algumas cópias.
+- **Mudança** — Em [app.js](app.js) e [server.py](server.py), o cliente envia a revisão e somente os campos da operação ao cadastrar, editar, movimentar ou confirmar contagem. O servidor aplica a alteração sobre a revisão conferida, registra saldo e histórico na mesma transação e atribui data e responsável. Consultas periódicas de uma revisão que continua atual recebem apenas a confirmação da revisão. O histórico mostra 25 linhas por página e o CSV inclui todo o resultado filtrado. A geração e a recuperação usam o limite portátil de 32 MiB menos 1 KiB, com espaço para o envelope HTTP. [index.html](index.html) · [styles.css](styles.css) · [LEIA-ME.txt](LEIA-ME.txt)
+- **Motivo** — Reduzir o corpo das gravações, permitir a consulta de históricos maiores e garantir que arquivos gerados dentro do limite possam ser enviados para recuperação.
+- **Conferência** — Inspecionei a edição de preço no Chrome e confirmei o envio apenas da operação e da revisão. Com 56 registros, as páginas exibiram 25, 25 e 6 linhas. A exportação manteve o filtro. Um backup automático de 9.501.372 bytes com 41.001 movimentações foi restaurado em outro SQLite. A API também foi conferida na fronteira de tamanho e rejeitou um arquivo acima do limite testado.
+
+A paginação é feita na tela. O SQLite mantém o estoque em um documento JSON, e o navegador recebe o documento quando carrega ou aplica uma revisão nova.
+
+### Aviso de conexão e revisão de conflitos
+
+- **Cartão** — [A interface pode exibir dados antigos sem indicar perda de conexão](https://trello.com/c/p0H3zeVX).
+- **Antes** — A consulta periódica podia falhar em segundo plano sem aviso. Um conflito orientava a recarregar a página e perder os campos já preenchidos.
+- **Mudança** — [app.js](app.js), [index.html](index.html) e [styles.css](styles.css) mostram o estado da conexão e a última atualização do estoque compartilhado. O botão **Atualizar dados e revisar** mantém os valores editados, atualiza o saldo e preenche campos que o usuário ainda não alterou com os valores da nova revisão. Na contagem, uma confirmação desatualizada retorna à revisão do formulário.
+- **Motivo** — Evitar decisões com saldo antigo e impedir que um campo intocado volte a gravar um valor anterior.
+- **Conferência** — Simulei desconexão e retorno no Chrome. Em duas sessões, confirmei a preservação de quantidade e observação em uma saída, do nome editado no catálogo e da contagem com o motivo no inventário. Corrigi também o caso em que a validação de quantidade com saldo antigo barrava o envio antes do conflito HTTP. Agora a consulta periódica oferece a atualização também nesse cenário.
+
+### Migração do estoque local para o compartilhado
+
+- **Cartão** — [A passagem do modo local para o compartilhado não leva o estoque existente](https://trello.com/c/wc1s8PZg).
+- **Antes** — O modo compartilhado começava com a demonstração. Faltava exportar os dados locais em um formato que pudesse ser restaurado pelo gestor.
+- **Mudança** — Em [app.js](app.js) e [index.html](index.html), o catálogo local ganhou **Exportar estoque para migração**. O arquivo JSON inclui catálogo, movimentações e contagens com verificação de integridade. No modo compartilhado, o gestor revisa o arquivo em **Backups** e confirma a substituição. A recuperação existente guarda uma cópia do estado compartilhado anterior. A resposta da listagem de backups deixa intacta a prévia de um arquivo selecionado enquanto a lista carrega. [LEIA-ME.txt](LEIA-ME.txt)
+- **Motivo** — Permitir a mudança de ambiente com conferência dos dados e sem substituir o estoque compartilhado por engano.
+- **Conferência** — Exportei o estoque local no Chrome, revisei o arquivo no modo compartilhado e confirmei que cancelar mantinha o saldo anterior. Após confirmar, o banco recebeu saldo 21, preço R$ 150,00, 56 movimentações e a contagem anterior. Também simulei atraso na listagem de backups e conferi que a prévia importada permaneceu aberta.
+
+### Movimentações antigas sem ID
+
+- **Cartão** — [O filtro por produto omite movimentações antigas sem ID](https://trello.com/c/4NMkP2Uq).
+- **Antes** — A correção da seção 12 já incluía opções pelo nome legado. Na tabela, ainda faltava indicar por que elas apareciam separadas.
+- **Mudança** — [app.js](app.js) e [index.html](index.html) mostram um aviso no histórico e identificam cada linha sem ID como **Sem vínculo com o cadastro**. A opção pelo nome legado continua disponível no filtro e no CSV.
+- **Motivo** — O nome antigo permite consultar o lançamento. O vínculo automático exige evidência adicional, pois um nome pode mudar ou ser reutilizado.
+- **Conferência** — Filtrei a movimentação “Venda balcão” do Mouse sem fio Pro no Chrome, nos modos local e compartilhado. Validei a indicação de ausência de vínculo e a inclusão no CSV local.
+
+### Aviso de exclusão e regra de SKU
+
+- **Cartão** — [A exclusão permanece bloqueada, mas o usuário só descobre depois de confirmar](https://trello.com/c/Y2KBGgAJ).
+- **Antes** — O botão de exclusão abria uma confirmação e só depois mostrava que a ação estava indisponível. A checklist também pedia a unicidade de SKU.
+- **Mudança** — O catálogo exibe o motivo da indisponibilidade diretamente e deixa de oferecer uma ação que não pode ser executada. Para SKU, cadastros e alterações de código respeitam a unicidade no catálogo, ignorando caixa e espaços nas extremidades. Códigos repetidos já gravados podem continuar no estoque e ser corrigidos pela equipe. [app.js](app.js) · [index.html](index.html) · [server.py](server.py)
+- **Motivo** — Apresentar a restrição antes de uma tentativa e evitar novos códigos ambíguos, preservando registros anteriores para revisão.
+- **Conferência** — No catálogo do Chrome, confirmei o aviso sem diálogo de exclusão. Tentei cadastrar um SKU repetido pelo formulário e pela API compartilhada com diferença de caixa e espaços. Os dois caminhos recusaram a duplicidade.
+
+A regressão repetiu D1–D5, recuperação local corrompida, backups automáticos, permissões, concorrência e o limite de login em localhost. Permanecem pendentes a definição com a equipe sobre exclusão ou desativação de produtos com histórico e a validação do modo compartilhado entre dois computadores físicos.
+
+## 15. Estado ativo ou inativo do produto — 27/11/2026
+
+- **Origem** — Evolução do [cartão sobre a exclusão de produtos](https://trello.com/c/Y2KBGgAJ), atribuído a **delima**. Antes, o catálogo apenas informava que a exclusão estava indisponível.
+- **Mudança** — **Produtos → Editar → Estado** permite selecionar **Ativo** ou **Inativo**. O catálogo mantém o produto visível, oferece filtro por estado e exporta a coluna **Estado** no CSV. A edição é local no navegador ou restrita ao gestor no modo compartilhado. [index.html](index.html) · [app.js](app.js) · [styles.css](styles.css) · [server.py](server.py)
+- **Motivo** — Retirar um item de circulação de forma reversível, preservando o saldo, o SKU e o vínculo com os lançamentos anteriores.
+
+| Área | Efeito da inativação |
+| --- | --- |
+| Produtos | Mostra o selo **Inativo** e mantém o cadastro editável. Para alterar a quantidade, é preciso reativar o item. Produtos novos e registros antigos sem estado são tratados como ativos. O SKU continua reservado pelo cadastro. |
+| Movimentações e inventário | O produto deixa de aparecer nos seletores de novas entradas, saídas e contagens. O servidor também recusa essas operações com um item inativo. Se a mudança acontecer enquanto outra aba está preenchendo um formulário, a revisão impede a gravação antiga e a atualização pede que o operador escolha um produto ativo. |
+| Visão geral | O item sai dos alertas de reposição. A quantidade e o valor continuam nos totais físicos, pois as unidades seguem registradas no estoque. |
+| Histórico | O ID, o saldo e as movimentações e contagens anteriores são preservados. Alterar só o estado não gera ajuste de estoque. O filtro histórico continua acessível. |
+| Backups e migração | O estado é incluído no JSON e mostrado na prévia do backup. Cópias antigas sem estado continuam compatíveis. Reativar devolve o produto aos seletores e às regras de reposição. |
+
+**Conferência** — No Chrome, foram testados inativação, ajuste de quantidade bloqueado, filtro e CSV por estado, totais físicos preservados, seletores de movimentação e inventário, histórico e reativação após recarga. No modo compartilhado, foram verificados alertas, bloqueio direto pela API, conflito em uma saída aberta em outra aba e a preservação do estado na restauração de backup. A regressão foi executada pelo arquivo local e pelo servidor em localhost, com dados e bancos temporários.
+
+**Ajuste durante o teste** — Em [app.js](app.js), a listagem de backups ignora uma resposta antiga quando outra consulta mais recente já foi iniciada. Isso evita que o catálogo de cópias volte a uma versão anterior durante a revisão do estado do produto. A verificação direta do servidor também confirmou que o operador não pode inativar produtos e que uma edição por cliente antigo, que omite o campo de estado, preserva o valor já salvo.
+
+## 16. Unicidade do SKU aprovada — 27/11/2026
+
+A equipe confirmou a regra de D5. Cada SKU identifica um único produto em todo o catálogo, incluindo os inativos. No cadastro e na edição, a comparação ignora maiúsculas, minúsculas e espaços nas extremidades. O SKU permanece reservado ao inativar o produto. Cadastros legados com códigos repetidos ficam disponíveis para correção, preservando o histórico.
+
+A validação existente no navegador e no servidor já cobria a regra aprovada. O formulário ganhou uma instrução junto ao campo **Código (SKU)** indicando que o código deve ser único entre ativos e inativos. [index.html](index.html) · [app.js](app.js) · [server.py](server.py)
+
+A conferência no Chrome e na regra do servidor verificou a recusa de cadastro e de edição com o SKU de outro produto inativo, mesmo com variações de caixa e espaços, e a aceitação de um código livre. O teste do servidor verificou também a edição mantendo o próprio código.
