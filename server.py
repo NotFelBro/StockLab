@@ -3,6 +3,7 @@ import argparse
 import getpass
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import secrets
@@ -15,8 +16,9 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Event, Thread
-from urllib.parse import urlsplit
+from tempfile import NamedTemporaryFile
+from threading import Event, Lock, Thread
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = {
@@ -26,7 +28,11 @@ ASSETS = {
 }
 SESSION_SECONDS = 8 * 60 * 60
 BACKUP_SECONDS = 24 * 60 * 60
+LOGIN_WINDOW = 60
+LOGIN_LIMIT = 5
 MAX_NUMBER = 2**53 - 1
+MAX_RECOVERY_REQUEST = 32 * 1024 * 1024
+MAX_ARCHIVE_BYTES = MAX_RECOVERY_REQUEST - 1024
 
 
 class ApiError(Exception):
@@ -73,6 +79,7 @@ def validate(data):
         require(label(product.get('category'), 60))
         require(type(price) in (int, float) and 0 <= price <= MAX_NUMBER / 100)
         require(integer(product.get('stock')) and integer(product.get('minimum', 5)))
+        require(type(product.get('active', True)) is bool)
     movement_ids = set()
     for movement in movements:
         require(isinstance(movement, dict))
@@ -131,6 +138,11 @@ def token_digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def current_revision(conn):
+    row = conn.execute('SELECT revision FROM stock WHERE id = 1').fetchone()
+    return row['revision'] if row else 0
+
+
 def current(conn):
     row = conn.execute('SELECT revision, payload FROM stock WHERE id = 1').fetchone()
     return {'revision': row['revision'], 'data': json.loads(row['payload'])} if row else {
@@ -142,92 +154,166 @@ def encode(data):
     return json.dumps(data, ensure_ascii=False, allow_nan=False)
 
 
+def backup_archive(raw, created):
+    archive = {'format': 'stocklab-backup-v1', 'created': created,
+               'payload': raw, 'checksum': token_digest(raw)}
+    size = len(json.dumps(archive, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
+    require(size <= MAX_ARCHIVE_BYTES, 'Os dados excedem o tamanho recuperável de um backup.', 413)
+    return archive
+
+
+def stock_payload(data):
+    raw = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+    backup_archive(raw, int(time.time()))
+    return raw
+
+
 def make_backup(conn):
     row = conn.execute('SELECT payload FROM stock WHERE id = 1').fetchone()
     require(row is not None, 'Ainda não há dados para copiar.', 409)
     raw = row['payload']
     validate(json.loads(raw))
+    archive = backup_archive(raw, int(time.time()))
     cursor = conn.execute('INSERT INTO backups(created, payload, checksum) VALUES (?, ?, ?)',
-                          (int(time.time()), raw, token_digest(raw)))
+                          (archive['created'], raw, archive['checksum']))
     return cursor.lastrowid
 
 
-def backup_loop(path, stop):
+def export_automatic_backup(conn, directory):
+    latest = max((file.stat().st_mtime for file in directory.glob('stocklab-auto-*.json')),
+                 default=0)
+    if time.time() - latest < BACKUP_SECONDS:
+        return
+    row = conn.execute('SELECT payload FROM stock WHERE id = 1').fetchone()
+    if row is None:
+        return
+    raw = row['payload']
+    validate(json.loads(raw))
+    created = int(time.time())
+    archive = backup_archive(raw, created)
+    with NamedTemporaryFile(mode='w', encoding='utf-8', dir=directory,
+                            prefix='.stocklab-', delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            json.dump(archive, output, ensure_ascii=False, separators=(',', ':'))
+            output.flush()
+            os.fsync(output.fileno())
+            output.close()
+            temporary.replace(directory / f'stocklab-auto-{created}.json')
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def backup_loop(path, directory, stop):
     while not stop.is_set():
         try:
-            with closing(database(path)) as conn, conn:
-                conn.execute('BEGIN IMMEDIATE')
-                last = conn.execute('SELECT MAX(created) FROM backups').fetchone()[0] or 0
-                if current(conn)['data'] is not None and time.time() - last >= BACKUP_SECONDS:
-                    make_backup(conn)
-        except (sqlite3.Error, ApiError, ValueError) as error:
+            with closing(database(path)) as conn:
+                export_automatic_backup(conn, directory)
+                with conn:
+                    conn.execute('BEGIN IMMEDIATE')
+                    last = conn.execute('SELECT MAX(created) FROM backups').fetchone()[0] or 0
+                    if current_revision(conn) and time.time() - last >= BACKUP_SECONDS:
+                        make_backup(conn)
+        except (OSError, sqlite3.Error, ApiError, ValueError) as error:
             print(f'Falha no backup automático: {error}', flush=True)
         stop.wait(60)
 
 
-def apply_change(user, previous, candidate, action):
-    validate(candidate)
+def next_id(items):
+    return max((item['id'] for item in items), default=0) + 1
+
+
+def apply_change(user, previous, operation):
+    require(isinstance(operation, dict))
+    action = operation.get('action')
     if action == 'initialize':
         require(previous is None, 'O estoque já foi inicializado.', 409)
         require(user['role'] == 'gestor', 'Um gestor deve inicializar o estoque.', 403)
+        candidate = operation.get('data')
+        validate(candidate)
         return candidate
 
     require(previous is not None, 'O estoque ainda precisa ser inicializado.', 409)
-    old_movements = previous['movements']
-    old_counts = previous.get('inventories', [])
-    movements = candidate['movements']
-    counts = candidate.get('inventories', [])
-    require(movements[:len(old_movements)] == old_movements and counts[:len(old_counts)] == old_counts,
-            'O histórico existente precisa ser preservado.')
-    added = movements[len(old_movements):]
-    new_counts = counts[len(old_counts):]
-    products = previous['products']
-
-    if action == 'movement':
-        require(len(added) == 1 and not new_counts)
-        movement = added[0]
-        require(movement['type'] in ('entrada', 'saida'))
-        product = next((p for p in products if p['id'] == movement.get('productId')), None)
-        require(product is not None and movement['product'] == product['name'])
-        change = movement['quantity'] if movement['type'] == 'entrada' else -movement['quantity']
-        expected = [dict(p, stock=p['stock'] + change) if p == product else p for p in products]
-        require(candidate['products'] == expected, 'A movimentação precisa corresponder ao novo saldo.')
-    else:
+    require(action in ('product', 'movement', 'inventory'))
+    if action != 'movement':
         require(user['role'] == 'gestor', 'Esta ação requer perfil de gestor.', 403)
-        if action == 'inventory':
-            require(len(new_counts) == 1)
-            count = new_counts[0]
-            product = next((p for p in products if p['id'] == count['productId']), None)
-            require(product is not None and count['previous'] == product['stock'] and
-                    count['product'] == product['name'])
-            difference = count['counted'] - count['previous']
-            expected = [dict(p, stock=count['counted']) if p == product else p for p in products]
-            require(candidate['products'] == expected)
-            require(len(added) == int(difference != 0))
-            if added:
-                require(added[0]['type'] == 'ajuste' and added[0].get('productId') == product['id'] and
-                        added[0]['quantity'] == difference and added[0]['note'] == count['reason'])
-        else:
-            require(action == 'product' and not new_counts)
-            old_by_id = {item['id']: item for item in products}
-            new_by_id = {item['id']: item for item in candidate['products']}
-            require(old_by_id.keys() <= new_by_id.keys(), 'A exclusão de produtos está bloqueada.')
-            changed = [item for identifier, item in new_by_id.items() if old_by_id.get(identifier) != item]
-            require(len(changed) <= 1)
-            original = old_by_id.get(changed[0]['id']) if changed else None
-            difference = changed[0]['stock'] - original['stock'] if original else 0
-            require(len(added) == int(difference != 0))
-            if added:
-                require(added[0]['type'] == 'ajuste' and added[0].get('productId') == original['id'] and
-                        added[0]['quantity'] == difference and added[0]['product'] == original['name'])
 
-    for record in [*added, *new_counts]:
-        record['date'] = timestamp()
-        record['responsible'] = user['name']
+    products = previous['products']
+    movements = previous['movements']
+    counts = previous.get('inventories', [])
+    identifier = operation.get('productId')
+    require(integer(identifier, 1) or (action == 'product' and identifier is None))
+    original = next((p for p in products if p['id'] == identifier), None)
+    require(identifier is None or original is not None, 'Este produto não está mais no catálogo.', 409)
+    if action != 'product':
+        require(original.get('active', True), 'Este produto está inativo.')
+    date = timestamp()
+    responsible = user['name']
+    reason = operation.get('note')
+    movement_type = 'ajuste'
+    quantity = 0
+
+    if action == 'product':
+        fields = operation.get('fields')
+        required_fields = {'name', 'sku', 'category', 'price', 'stock', 'minimum'}
+        require(isinstance(fields, dict) and required_fields <= fields.keys() <= required_fields | {'active'})
+        require(integer(fields['stock']))
+        require(label(fields['sku'], 20))
+        sku = fields['sku'].strip().lower()
+        if not original or original['sku'].strip().lower() != sku:
+            require(all(item['sku'].strip().lower() != sku for item in products),
+                    'Este SKU já está em uso. Informe outro código.')
+        product = {**(original or {}), **fields, 'id': identifier or next_id(products)}
+        active = product.get('active', True)
+        require(type(active) is bool)
+        require(original is not None or active, 'Novos produtos precisam começar ativos.')
+        if original:
+            quantity = product['stock'] - original['stock']
+            require(active or not quantity, 'Selecione Ativo para ajustar o estoque.')
+    elif action == 'movement':
+        movement_type = operation.get('type')
+        quantity = operation.get('quantity')
+        require(movement_type in ('entrada', 'saida') and integer(quantity, 1))
+        stock = original['stock'] + (quantity if movement_type == 'entrada' else -quantity)
+        require(stock >= 0, 'A quantidade solicitada supera o estoque disponível.')
+        product = dict(original, stock=stock)
+    else:
+        stock = operation.get('count')
+        require(integer(stock) and label(reason, 80))
+        product = dict(original, stock=stock)
+        quantity = stock - original['stock']
+        counts = [*counts, {'productId': identifier, 'product': original['name'],
+                           'previous': original['stock'], 'counted': stock, 'reason': reason,
+                           'date': date, 'responsible': responsible}]
+
+    if quantity:
+        movements = [*movements, {'id': next_id(movements), 'productId': identifier,
+                                  'product': original['name'], 'type': movement_type,
+                                  'quantity': quantity, 'note': reason, 'date': date,
+                                  'responsible': responsible}]
+    products = ([product if item is original else item for item in products]
+                if original else [*products, product])
+    candidate = dict(previous, products=products, movements=movements, inventories=counts)
+    validate(candidate)
     return candidate
 
 
 class Handler(BaseHTTPRequestHandler):
+    def limit_login(self):
+        now = time.monotonic()
+        address = self.client_address[0]
+        with self.server.login_lock:
+            attempts = self.server.login_attempts
+            if now >= self.server.login_cleanup:
+                for expired in [key for key, (until, _) in attempts.items() if until <= now]:
+                    del attempts[expired]
+                self.server.login_cleanup = now + LOGIN_WINDOW
+            until, count = attempts.get(address, (0, 0))
+            if until <= now:
+                until, count = now + LOGIN_WINDOW, 0
+            require(count < LOGIN_LIMIT, 'Muitas tentativas de login. Aguarde um minuto e tente novamente.', 429)
+            attempts[address] = (until, count + 1)
+
     def send_body(self, status, body, media, cookie=None):
         self.send_response(status)
         self.send_header('Content-Type', f'{media}; charset=utf-8')
@@ -242,10 +328,10 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self, data, status=200, cookie=None):
         self.send_body(status, encode(data).encode(), 'application/json', cookie)
 
-    def payload(self):
+    def payload(self, maximum=8 * 1024 * 1024):
         require(self.headers.get_content_type() == 'application/json', 'Envie JSON.', 415)
         size = int(self.headers.get('Content-Length', '0'))
-        require(0 < size <= 8 * 1024 * 1024, 'Tamanho de requisição inválido.', 413)
+        require(0 < size <= maximum, 'Tamanho de requisição inválido.', 413)
         body = json.loads(self.rfile.read(size))
         require(isinstance(body, dict))
         return body
@@ -269,7 +355,8 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_request('POST')
 
     def handle_request(self, method):
-        path = urlsplit(self.path).path
+        request = urlsplit(self.path)
+        path = request.path
         try:
             if method == 'GET' and path in ASSETS:
                 name, media = ASSETS[path]
@@ -284,7 +371,7 @@ class Handler(BaseHTTPRequestHandler):
                 require(not origin or origin == f'{self.server.scheme}://{self.headers.get("Host")}',
                         'Origem da requisição inválida.', 403)
             with closing(database(self.server.db_path)) as conn:
-                result, cookie = self.route(conn, method, path)
+                result, cookie = self.route(conn, method, path, parse_qs(request.query))
             self.reply(result, cookie=cookie)
         except ApiError as error:
             self.reply({'error': error.message}, error.status)
@@ -293,8 +380,9 @@ class Handler(BaseHTTPRequestHandler):
         except sqlite3.Error:
             self.reply({'error': 'Banco indisponível. Tente novamente.'}, 503)
 
-    def route(self, conn, method, path):
+    def route(self, conn, method, path, query):
         if method == 'POST' and path == '/api/login':
+            self.limit_login()
             body = self.payload()
             name = body.get('name')
             password = body.get('password')
@@ -316,6 +404,11 @@ class Handler(BaseHTTPRequestHandler):
             )
         user = self.user(conn)
         if method == 'GET' and path == '/api/stock':
+            revision = current_revision(conn)
+            if query.get('revision') == [str(revision)]:
+                return {'revision': revision, 'unchanged': True}, None
+            if query.get('check') == ['1']:
+                return {'revision': revision}, None
             return dict(current(conn), user=user), None
         if method == 'POST' and path == '/api/logout':
             with conn:
@@ -328,10 +421,10 @@ class Handler(BaseHTTPRequestHandler):
                 conn.execute('BEGIN IMMEDIATE')
                 base = current(conn)
                 require(base['revision'] == body.get('revision'),
-                        'O estoque mudou. Atualize a página antes de refazer a operação.', 409)
-                candidate = apply_change(user, base['data'], body.get('data'), body.get('action'))
+                        'O estoque mudou. Atualize os dados e revise a operação.', 409)
+                candidate = apply_change(user, base['data'], body.get('operation'))
                 revision = base['revision'] + 1
-                conn.execute('INSERT OR REPLACE INTO stock VALUES (1, ?, ?)', (revision, encode(candidate)))
+                conn.execute('INSERT OR REPLACE INTO stock VALUES (1, ?, ?)', (revision, stock_payload(candidate)))
             return {'data': candidate, 'revision': revision}, None
         require(user['role'] == 'gestor', 'Esta ação requer perfil de gestor.', 403)
         if method == 'GET' and path == '/api/backups':
@@ -341,10 +434,10 @@ class Handler(BaseHTTPRequestHandler):
             with conn:
                 return {'id': make_backup(conn)}, None
         if method == 'POST' and path == '/api/recovery/preview':
-            backup = self.unpack_backup(self.payload().get('backup'))
+            backup = self.unpack_backup(self.payload(MAX_RECOVERY_REQUEST).get('backup'))
             return dict(backup, revision=current(conn)['revision']), None
         if method == 'POST' and path == '/api/recovery':
-            body = self.payload()
+            body = self.payload(MAX_RECOVERY_REQUEST)
             backup = self.unpack_backup(body.get('backup'))
             return self.restore_backup(conn, backup, body.get('revision')), None
         if path.startswith('/api/backups/'):
@@ -367,7 +460,7 @@ class Handler(BaseHTTPRequestHandler):
                 make_backup(conn)
             revision = base['revision'] + 1
             conn.execute('INSERT OR REPLACE INTO stock VALUES (1, ?, ?)',
-                         (revision, encode(backup['data'])))
+                         (revision, stock_payload(backup['data'])))
         return {'data': backup['data'], 'revision': revision}
 
     @staticmethod
@@ -380,6 +473,7 @@ class Handler(BaseHTTPRequestHandler):
                 isinstance(checksum, str) and len(checksum) == 64 and checksum.isascii() and
                 hmac.compare_digest(checksum, token_digest(raw)),
                 'O backup falhou na verificação de integridade.', 409)
+        backup_archive(raw, archive['created'])
         data = json.loads(raw)
         validate(data)
         return {'created': archive['created'], 'data': data, 'archive': archive}
@@ -405,7 +499,17 @@ def main():
     serve.add_argument('--port', default=8000, type=int)
     serve.add_argument('--cert')
     serve.add_argument('--key')
+    serve.add_argument('--backup-dir', type=Path)
     args = parser.parse_args()
+    if args.command == 'servir':
+        if bool(args.cert) != bool(args.key):
+            serve.error('Informe --cert e --key juntos.')
+        try:
+            local_host = ipaddress.ip_address(args.host).is_loopback
+        except ValueError:
+            local_host = args.host == 'localhost'
+        if not local_host and not args.cert:
+            serve.error('Para servir na rede, informe --cert e --key para usar HTTPS.')
     os.umask(0o077)
     path = Path(args.db).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -423,16 +527,22 @@ def main():
                              (args.name, args.role, salt, password_digest(password, salt)))
                 conn.execute('DELETE FROM sessions WHERE name = ?', (args.name,))
             return
+    backup_dir = args.backup_dir or path.with_name(f'{path.name}.backups')
+    backup_dir = backup_dir.expanduser()
+    backup_dir.mkdir(parents=True, exist_ok=True)
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.db_path = path
     server.scheme = 'http'
+    server.login_lock = Lock()
+    server.login_attempts = {}
+    server.login_cleanup = 0
     if args.cert:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(args.cert, args.key)
         server.socket = context.wrap_socket(server.socket, server_side=True)
         server.scheme = 'https'
     stop = Event()
-    worker = Thread(target=backup_loop, args=(path, stop), daemon=True)
+    worker = Thread(target=backup_loop, args=(path, backup_dir, stop), daemon=True)
     worker.start()
     print(f'StockLab em {server.scheme}://{args.host}:{args.port}', flush=True)
     try:
