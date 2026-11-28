@@ -5,6 +5,25 @@
   font-weight: 400;
 }
 
+.state-badge.inactive {
+  color: #4f5d72;
+  background: #edf0f5;
+}
+
+#tab-produtos .hero-actions {
+  flex-wrap: wrap;
+}
+
+#history-pagination button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+#connection-status.form-error {
+  border-color: var(--red);
+  background: #fff0ee;
+}
+
 .form-error {
   color: #a52f2b;
   font-size: 12px;
