@@ -1564,3 +1564,246 @@ A equipe confirmou a regra de D5. Cada SKU identifica um único produto em todo 
 A validação existente no navegador e no servidor já cobria a regra aprovada. O formulário ganhou uma instrução junto ao campo **Código (SKU)** indicando que o código deve ser único entre ativos e inativos. [index.html](index.html) · [app.js](app.js) · [server.py](server.py)
 
 A conferência no Chrome e na regra do servidor verificou a recusa de cadastro e de edição com o SKU de outro produto inativo, mesmo com variações de caixa e espaços, e a aceitação de um código livre. O teste do servidor verificou também a edição mantendo o próprio código.
+
+## Aula 4 — D17.1 · Tema claro e escuro
+
+**Equipe:** StockLab · Felipe Lima Santos · 30/11/2026
+
+**Demanda:** D17.1 — Implementar modo Dark (tema claro/escuro), prioridade de execução 1 na D17, lista Planejado.
+
+**Objetivo:** oferecer escolha de tema no cabeçalho e no login, com preferência persistida por navegador.
+
+**Referência:** [Protótipo StockLab no Figma](https://www.figma.com/design/M2IPAC8CPCrBMuALDtfrmm/StockLab?node-id=25-102) e [quadro StockLab](https://trello.com/b/hODJF9i5/stocklab).
+
+### Antes
+
+O painel oferecia apenas o tema claro e não tinha seletor de tema. A captura foi feita no Chrome a partir da cópia de trabalho preservada antes da edição, com os dados de demonstração.
+
+![Antes — painel original em tema claro, sem seletor](docs/evidencias/d17-1-antes.png)
+
+### Depois
+
+O seletor **Sistema / Claro / Escuro** está disponível no cabeçalho e no login do modo compartilhado. O painel abaixo mostra o tema escuro com os mesmos dados de demonstração.
+
+![Depois — painel em tema escuro com seletor no cabeçalho](docs/evidencias/d17-1-depois.png)
+
+![Depois — catálogo e busca em viewport mobile de 390 px](docs/evidencias/d17-1-depois-mobile.png)
+
+![Depois — login do modo compartilhado em tema escuro](docs/evidencias/d17-1-depois-login.png)
+
+### Alterações e resultado
+
+- `index.html` inclui os dois seletores e declara o suporte aos esquemas de cores.
+- `styles.css` aplica cores de superfície, conteúdo, estados e foco a painéis, tabelas, formulários e diálogos. O modo Sistema acompanha a preferência de cor do navegador.
+- `app.js` sincroniza os seletores e guarda a escolha na chave `stocklab.theme`, separada dos registros de estoque.
+
+**Resultado:** implementação disponível para demonstração. No Chrome, as três opções funcionaram e a escolha Escuro foi mantida após a recarga. A busca local por `INF-101` retornou o Notebook Slim 14 e o modal de edição abriu com superfície escura. Em viewport de 390 × 844 px, o catálogo não provocou rolagem horizontal da página. No modo compartilhado, o tema escolhido no login foi mantido após entrar como gestor com uma conta e um banco descartáveis.
+
+**Próxima ação:** Felipe Lima Santos deve concluir a verificação de contraste WCAG AA tela a tela, incluindo estados de foco e mensagens, e confirmar o status no Trello antes de encerrar a demanda. D15, D17.2, D17.3 e o cartão de verificações de regressão seguem pendentes nesta rodada.
+
+### Refinamento da D17.1 — transição entre temas
+
+**Antes.** Ao escolher Escuro, o painel assumia imediatamente a cor final. O Chrome não registrou animação durante a troca.
+
+![Antes — primeiro quadro após a seleção, já em tema escuro](docs/evidencias/d17-1-transicao-antes.png)
+
+**Depois.** A troca no seletor faz uma transição de 320 ms entre os dois temas, sem mover os elementos da tela. A captura seguinte registra um quadro intermediário da troca de Claro para Escuro.
+
+![Depois — quadro intermediário da transição de tema](docs/evidencias/d17-1-transicao-depois.png)
+
+**Validação.** No Chrome, conferimos a duração da animação, a seleção final após trocas rápidas, a persistência após recarga e a aplicação imediata com movimento reduzido. Em navegadores sem suporte à API View Transitions, a troca continua instantânea.
+
+## Aula 4 — D17.3 · Fundo animado do StockLab
+
+**Equipe:** StockLab · Felipe Lima Santos · 30/11/2026.
+
+**Demanda:** D17.3 — Criar fundo animado com identidade do StockLab, prioridade de execução 3 na D17. O objetivo é levar o degradê azul e roxo, o símbolo S. e as formas discretas do protótipo para o login e o painel.
+
+### Antes
+
+O login tinha um formulário centralizado sobre um fundo estático. O painel usava a superfície do tema, sem a textura decorativa. As duas capturas foram feitas no Chrome com a cópia preservada antes da edição.
+
+![Antes — login com fundo estático](docs/evidencias/d17-3-antes-login.png)
+
+![Antes — painel sem textura](docs/evidencias/d17-3-antes-painel.png)
+
+### Depois
+
+O login ganhou um painel institucional com degradê e formas flutuantes. No celular, a composição fica acima do formulário e usa os elementos da variante mobile do Figma. No painel, a textura tem menor destaque para preservar a leitura dos dados.
+
+![Depois — login com fundo institucional](docs/evidencias/d17-3-depois-login.png)
+
+![Depois — login em tema escuro com viewport de 390 px](docs/evidencias/d17-3-depois-mobile.png)
+
+![Depois — painel com textura discreta](docs/evidencias/d17-3-depois-painel.png)
+
+### Alterações e resultado
+
+- `index.html` inclui as camadas decorativas do login e do painel. `styles.css` posiciona as formas atrás do conteúdo e anima apenas o deslocamento. Com movimento reduzido, as formas ficam estáticas.
+- `assets/wallpaper/` guarda os SVGs do Figma. `server.py` inclui esses arquivos nas rotas estáticas do modo compartilhado.
+- O Figma forneceu a composição e os SVGs. Como os componentes consultados não continham keyframes, foi definido um deslocamento alternado de 18 segundos em CSS.
+
+**Validação:** no Chrome, foi conferida uma posição intermediária da animação, a versão estática com movimento reduzido, o tema claro, o tema escuro e a ausência de rolagem horizontal no login a 390 px. O login de teste no modo compartilhado abriu o painel com oito produtos. A busca por `INF-101` encontrou o Notebook Slim 14 e o modal de edição abriu. A textura também foi verificada no modo local.
+
+**Próxima ação:** Felipe Lima Santos pode medir o desempenho em um celular físico. A aplicação do fundo ao cadastro depende da disponibilização dessa tela pela D16.
+
+[Wallpaper institucional no Figma](https://www.figma.com/design/M2IPAC8CPCrBMuALDtfrmm/StockLab?node-id=35-176)
+
+## Aula 4 — Cartão #54 · Verificações de regressão
+
+O primeiro cartão da lista **Planejado** pede verificações reproduzíveis para baixa de estoque, edição de preço, concorrência e restauração de backup. A suíte integra a rotina de manutenção do StockLab. [Cartão #54 no Trello](https://trello.com/c/fsf2jgXR)
+
+Na raiz do repositório, execute o comando com Python 3.10 ou superior. A suíte usa apenas a biblioteca padrão. Cada cenário cria contas fictícias e um banco SQLite temporário, removido ao final.
+
+```bash
+python3 -B -m unittest discover -s tests -v
+```
+
+Em 30/11/2026, os quatro cenários passaram no Python 3.13.14.
+
+| Cenário | Resultado verificado |
+| --- | --- |
+| Baixa de estoque | Com saldo 7, a saída de 8 foi recusada e preservou todos os dados. A saída de 2 feita pelo operador deixou saldo 5 e registrou quantidade, produto e responsável no histórico. |
+| Edição de preço | O preço passou de 10,50 a 24,75. Uma nova consulta confirmou o preço gravado, com saldo e histórico preservados. |
+| Concorrência | Duas sessões enviaram saídas em paralelo a partir da mesma revisão. Uma recebeu HTTP 200 e a outra HTTP 409. O banco ficou com uma única baixa e um único lançamento. |
+| Restauração de backup | A cópia foi revisada e uma tentativa de restaurar com revisão antiga recebeu HTTP 409. A restauração com revisão atual recuperou saldo e histórico e criou uma cópia do estado imediatamente anterior. |
+
+As requisições passam pelo manipulador HTTP do servidor e usam conexões SQLite reais. O transporte em memória permite executar a suíte em ambientes que restringem sockets. A conferência de interface, do modo local do navegador, do indicador de valor em estoque, de HTTPS, do ciclo de backup automático e do uso em dois computadores físicos fica fora desta execução. [Verificações automatizadas](tests/test_regressao.py)
+
+## Aula 4 — D15 · Responsividade e acessibilidade
+
+A D15 cobre navegação por teclado, foco visível, filtros do histórico, inventário e revisão de backups em telas pequenas. [Cartão #53 no Trello](https://trello.com/c/zsHYHFty)
+
+No desktop, agora é possível pular o menu com o primeiro Tab. Ao ativar uma seção, o foco vai para o título, e o menu identifica a seção atual. No celular, o menu fica em duas colunas, os filtros do histórico ocupam a largura disponível e as tabelas podem ser percorridas horizontalmente dentro do próprio painel.
+
+| Tela | Antes | Depois |
+| --- | --- | --- |
+| Desktop, 1366 × 900 | [Histórico no desktop](docs/evidencias/d15-antes-desktop.png) | [Histórico no desktop com foco no filtro](docs/evidencias/d15-depois-desktop.png) |
+| Celular, 390 × 844 | [Menu com rolagem lateral e filtros estreitos](docs/evidencias/d15-antes-mobile.png) | [Menu em duas colunas e filtros em largura total](docs/evidencias/d15-depois-mobile.png) |
+
+### Operações conferidas no Chrome
+
+- **Histórico.** O filtro de operação selecionado pelo teclado exibiu somente saídas. O intervalo invertido marcou ambos os campos como inválidos e exibiu a mensagem associada. No celular, a seta direita deslocou a tabela com foco sem rolagem horizontal da página.
+- **Inventário.** Em 320 × 640, Escape fechou o formulário e devolveu o foco a **Conferir inventário**. A revisão abriu com foco em **Cancelar**. Após confirmar com o teclado, o foco voltou ao botão de origem. O histórico registrou a contagem 6 para o Notebook Slim 14, cujo saldo anterior era 7. [Revisão da contagem](docs/evidencias/d15-inventario-mobile.png)
+- **Backups.** No modo compartilhado, em 390 × 844, uma conta gestora criou e revisou uma cópia em um SQLite temporário. O foco passou para **Revisão da cópia**, e a lista de oito produtos pôde ser aberta pelo teclado. [Revisão do backup](docs/evidencias/d15-backup-mobile.png)
+
+A validação usou o Chrome com tamanhos de tela emulados. Leitores de tela, celulares físicos e a auditoria completa de contraste ficam fora desta conferência.
+
+## Aula 4 — D17.2 · Visualização dos produtos
+
+O catálogo mantém a tabela como visualização padrão e oferece uma grade de cards. Os dois modos usam os mesmos dados, filtros e ordem de cadastro. A escolha fica salva no navegador. O catálogo atual exibe todos os resultados filtrados, e a paginação do histórico geral continua disponível. [Cartão #64 no Trello](https://trello.com/c/1sJWM9vL) · [Tabela de referência no Figma](https://www.figma.com/design/M2IPAC8CPCrBMuALDtfrmm/StockLab?node-id=3-92)
+
+| Evidência | O que mostra |
+| --- | --- |
+| [Tabela antes](docs/evidencias/d17-2-antes-tabela.png) · [Tabela depois](docs/evidencias/d17-2-depois-tabela.png) | Seletor de visualização e acesso aos detalhes na tabela operacional. |
+| [Cards no desktop](docs/evidencias/d17-2-depois-cards.png) · [Cards no celular](docs/evidencias/d17-2-depois-mobile.png) | Nome, SKU, categoria, preço, saldo, mínimo e situação em 1366 × 900 e 390 × 844. |
+| [Detalhes após uma saída](docs/evidencias/d17-2-depois-detalhes.png) · [Detalhes de produto inativo](docs/evidencias/d17-2-depois-inativo-mobile.png) · [Detalhes para operador](docs/evidencias/d17-2-depois-operador.png) | Histórico vinculado, registros legados por nome e ações disponíveis conforme o perfil e a situação do produto. |
+
+### Validação no Chrome
+
+- A busca por SKU com espaços, a categoria Acessórios e o filtro de reposição permaneceram ativos durante a alternância. A ordem dos oito produtos e os dados do item filtrado coincidiram nos dois modos. Após recarregar, Cards continuou selecionado.
+- A abertura dos detalhes pelo teclado, o fechamento com Escape e o retorno do foco ao botão de origem funcionaram. Em 390 px, a grade e os detalhes não provocaram rolagem horizontal da página.
+- Nos detalhes de Mouse sem fio Pro, a saída de uma unidade baixou o saldo de 3 para 2 e apareceu no histórico vinculado. O registro antigo “Venda balcão” permaneceu na seção de registros sem vínculo confirmado. Após inativar o produto, o histórico continuou visível e a ação de movimentação ficou indisponível.
+- No modo compartilhado, com contas e SQLite temporários, o gestor teve acesso à edição e à movimentação. O operador pôde registrar uma entrada pelo detalhe do Notebook Slim 14, levando o saldo de 7 para 8, e não recebeu ação de edição. Os quatro testes de regressão da API também passaram.
+
+A grade e os detalhes usam os componentes visuais do StockLab, pois o protótipo consultado apresenta a tabela. A conferência de navegador foi feita no Chrome com viewport móvel emulada.
+
+## Aula 4 — D16 · Login, cadastro e rotas privadas
+
+O modo compartilhado usa `/login` e `/cadastro` para entrada e criação de conta. `/estoque` exige sessão válida e `/backups` exige perfil gestor. O servidor aplica os mesmos controles nas APIs. A abertura de `index.html` continua disponível como demonstração local, sem autenticação. [Cartão #62 no Trello](https://trello.com/c/duT4bZX8) · [Instruções de uso](LEIA-ME.txt)
+
+O gestor gera um código em **Sobre o sistema → Convidar operador**, para um nome de usuário específico. Foi adotada validade de 24 horas e a emissão de um novo convite para o mesmo nome substitui o anterior. A criação da conta e o consumo do convite ocorrem na mesma transação SQLite. O cadastro sempre gera perfil operador. O banco armazena o resumo criptográfico do convite e a senha derivada com scrypt e salt. O formulário de cadastro usa o fundo institucional e o seletor de tema do login.
+
+| Evidência no Chrome | Conferência |
+| --- | --- |
+| [Login em desktop](docs/evidencias/d16-login-desktop.png) | Senha incorreta rejeitada, login válido encaminhado ao estoque e acesso de gestor a Backups. |
+| [Emissão de convite](docs/evidencias/d16-convite-gestor.png) | Gestor acessou o formulário pelo teclado e emitiu o convite para uma conta fictícia. A captura foi feita antes da geração do código. |
+| [Cadastro em 390 px](docs/evidencias/d16-cadastro-mobile.png) · [Confirmação](docs/evidencias/d16-confirmacao-mobile.png) | Senhas diferentes rejeitadas; cadastro válido retornou ao login, com foco no campo de senha. A conta criada entrou como operadora. |
+
+A suíte automatizada verificou nome duplicado, código incompatível com o nome, convite substituído, reutilizado ou expirado, sessão expirada e encerrada, acesso direto sem sessão e bloqueio de Backups e da emissão de convites para operadores. Os sete testes passaram em SQLite temporário. A conferência no Chrome usou HTTP em localhost. A verificação entre máquinas com certificado confiável pertence ao cartão #51.
+
+```bash
+python3 -B -m unittest discover -s tests -v
+```
+
+O cabeçalho da demonstração local oferece **Entrar no modo compartilhado**, que abre o login no endereço padrão do servidor (`http://127.0.0.1:8000/login`). Após autenticar no modo compartilhado, o cabeçalho exibe **Sair**. O Chrome confirmou as duas situações, incluindo a abertura por arquivo local em 390 px. [Acesso no cabeçalho da demonstração](docs/evidencias/d16-acesso-demonstracao-mobile.png)
+
+O login, o cadastro por convite e o comando `usuario` aceitam senhas preenchidas sem limites específicos de quantidade de caracteres. A confirmação continua obrigatória ao criar uma conta. A suíte verificou cadastro e login com senhas de 1 e 300 caracteres, além da recusa da senha vazia.
+
+## Cartão #52 · Ciclo diário do backup automático
+
+Em 30/11/2026, dois servidores StockLab de teste usaram bancos SQLite separados e uma pasta de arquivos externos temporária. A primeira cópia automática saiu às 21h39min18s. Após registrar uma saída de duas unidades, foi ajustada a idade da primeira cópia de teste para aproximá-la de 24 horas. Na próxima rodada programada, às 21h40min18s, o agendador criou a segunda cópia tanto em JSON externo quanto em SQLite. [Cartão #52 no Trello](https://trello.com/c/hHrpzBmn) · [Log do ensaio](docs/evidencias/card-52-backup-diario-simulado.txt)
+
+O SHA-256 do conteúdo do JSON coincidiu com o valor no arquivo. A prévia e a restauração pela API em um segundo banco vazio recuperaram o saldo 5, o preço de R$ 100,00 e a saída de duas unidades. A aplicação executada no ensaio usou o intervalo original de 24 horas.
+
+O teste automatizado exercita uma rodada do agendador em 23h59min59s e outra em 24h exatas, com relógio controlado. A primeira preservou as cópias existentes e a segunda criou as novas, tanto em arquivo quanto no SQLite. A suíte completa passou com nove testes. [Teste do agendador](tests/test_backup_diario.py)
+
+```bash
+python3 -B -m unittest discover -s tests -v
+```
+
+Uma execução separada foi iniciada em 30/11/2026 com o relógio e as datas originais. A confirmação da segunda cópia após 24 horas reais ainda está pendente. O processo grava `docs/evidencias/card-52-backup-diario-tempo-real.txt` após verificar a criação e a restauração.
+
+## Cartão #51 · Estoque compartilhado em dois computadores
+
+Em 30/11/2026, o ensaio em localhost usou dois contextos isolados do Chrome, uma conta gestora, uma operadora e um banco SQLite descartável. O servidor foi iniciado com TLS e um certificado temporário de teste para `127.0.0.1`. O curl verificou cadeia, endereço e resposta HTTPS. O Chrome aceitou somente a chave pública específica do certificado de teste por meio da configuração do ensaio. [Cartão #51 no Trello](https://trello.com/c/q1OZAZlP)
+
+| Cenário | Resultado em localhost |
+| --- | --- |
+| Permissões | Gestor recebeu acesso a Backups. Operador recebeu HTTP 403 para a mesma API. |
+| Saídas simultâneas | Os dois contextos tentaram retirar 4 unidades com saldo 7. Uma saída foi gravada, a outra recebeu conflito e manteve quantidade e observação. Os dois clientes consultaram saldo 3, com um único lançamento. [Saída gravada](docs/evidencias/card-51-saida-gravada-https.png) · [Conflito](docs/evidencias/card-51-conflito-https.png) |
+| Desconexão e retorno | Com a rede do operador desativada pelo Chrome, o envio falhou, o formulário permaneceu preenchido e o gestor continuou consultando saldo 3. Após reconectar, o operador reenviou a saída de uma unidade. Ambos consultaram saldo 2 e dois lançamentos. [Sem conexão](docs/evidencias/card-51-operador-sem-conexao.png) · [Após reconectar](docs/evidencias/card-51-operador-reconectado.png) |
+
+### Conferência pendente em dois computadores físicos
+
+1. Em uma rede local, escolha o computador que vai servir o StockLab. Use banco exclusivo de teste e crie nele contas diferentes de gestor e operador. Use um certificado cujo nome ou IP alternativo corresponda ao endereço que os dois clientes vão abrir, com a cadeia confiável nos dois navegadores. Confirme que o login abre por HTTPS sem aviso de certificado.
+2. No computador servidor, execute o comando abaixo a partir da raiz do repositório. Substitua o caminho do banco, o IP e os caminhos do certificado e da chave pelos valores da sessão de teste. O diretório padrão de cópias automáticas acompanha o caminho desse banco.
+
+   ```bash
+   python3 server.py --db /caminho/temporario/stocklab-teste.sqlite3 servir \
+     --host IP_DO_SERVIDOR --cert /caminho/certificado.pem --key /caminho/chave.pem
+   ```
+
+3. Entre como gestor no primeiro computador e como operador no segundo. Confirme o saldo inicial de 7 no Notebook Slim 14. Deixe prontas duas saídas de 4 unidades para o mesmo produto, com observações distintas. Confirme as duas em sequência imediata. Registre o conflito, o formulário preservado, o único lançamento e o saldo 3 nas duas máquinas.
+4. Após ambos consultarem saldo 3, prepare uma saída de 1 unidade no operador e desconecte apenas esse computador. Tente enviar, registre a falha e confirme com o gestor que o saldo permanece 3. Reconecte o operador, confira se o formulário preservou os valores, reenvie e confirme saldo 2 e dois lançamentos em ambas as máquinas.
+5. Registre horário, identificação dos dois dispositivos, perfis, endereço HTTPS e capturas. As evidências devem mostrar o aviso de conflito, o formulário preservado e os saldos antes e depois, sem exibir senhas ou chaves.
+
+A execução física continua pendente. O ensaio local utilizou uma única máquina e uma desconexão controlada pelo navegador.
+
+## D14 · Relatório de reposição
+
+O menu **Reposição** e o atalho **Ver relatório** da visão geral mostram os produtos ativos com saldo inferior ao mínimo. A tabela apresenta nome, SKU, categoria, saldo, mínimo e quantidade a repor, calculada pela diferença entre mínimo e saldo. O filtro de categoria aplica a mesma seleção à tabela e à exportação. [Cartão D14 no Trello](https://trello.com/c/peuTK9sc)
+
+- [Visão geral antes da D14](docs/evidencias/d14-antes-alertas.png)
+- [Relatório completo no desktop](docs/evidencias/d14-depois-relatorio.png)
+- [Filtro por categoria em 390 px](docs/evidencias/d14-depois-filtro-mobile.png)
+- [CSV exportado com o filtro Acessórios](docs/evidencias/d14-reposicao-filtrada.csv)
+
+No Chrome, a lista completa apresentou os mesmos quatro itens da visão geral e do filtro **Precisam de reposição** do catálogo. Em Acessórios, a tabela e o CSV mostraram Mouse sem fio Pro, com saldo 3, mínimo 5 e reposição de 2. Após inativar o produto, o filtro ficou vazio e a exportação foi desabilitada. O Notebook Slim 14 ficou fora com saldo 5 e entrou após baixar para 4. A tela de 390 px exibiu as cinco colunas sem rolagem horizontal. O acesso e a disponibilidade de exportação também foram conferidos como operador no modo compartilhado, com SQLite temporário.
+
+## D11 · Gerenciamento de usuários
+
+No modo compartilhado, **Usuários** lista nome, perfil e estado da conta. O gestor pode convidar um operador pela própria tela, atualizar a lista e inativar ou reativar operadores com confirmação. A criação pelo painel usa o convite individual da D16. A gestão de estado pelo painel é restrita a operadores, e o provisionamento de gestores continua no terminal do servidor. [Cartão D11 no Trello](https://trello.com/c/5Ls18emV)
+
+O SQLite acrescenta o estado ativo às contas existentes. A migração preserva nome, perfil, salt e hash. Inativar um operador revoga suas sessões e impede novos logins. Reativar permite novo login com a senha existente. A listagem da API entrega somente nome, perfil e estado.
+
+| Evidência | Resultado no Chrome |
+| --- | --- |
+| [Lista do gestor](docs/evidencias/d11-lista-gestor.png) · [Lista em 390 px](docs/evidencias/d11-lista-gestor-mobile.png) | A lista exibiu gestor e operadores e atualizou após o cadastro da conta convidada. |
+| [Convite pelo painel](docs/evidencias/d11-convite.png) | Uma conta operadora fictícia foi criada com o convite do gestor. A captura antecede a geração do código. |
+| [Confirmação](docs/evidencias/d11-confirmacao-inativar.png) · [Conta inativa](docs/evidencias/d11-conta-inativa.png) · [Sessão encerrada](docs/evidencias/d11-sessao-encerrada.png) | A inativação encerrou a sessão aberta. O login retornou a funcionar após reativação. |
+| [Menu de operador](docs/evidencias/d11-menu-operador-mobile.png) | O operador recebeu HTTP 403 na API e foi redirecionado ao estoque ao abrir a página de usuários. |
+
+Os 11 testes automatizados passaram. Eles cobriram a migração de uma tabela antiga, a revogação de duas sessões da mesma conta e as restrições de perfil. A verificação no Chrome usou HTTP local e um banco descartável.
+
+## D12 · Auditoria de operações administrativas
+
+O gestor consulta **Auditoria** no menu lateral do modo compartilhado. A lista mostra data e hora, responsável, operação, item e alteração. Os registros aparecem do mais recente ao mais antigo, com 25 eventos por página. [Cartão D12 no Trello](https://trello.com/c/NPJLX8Il)
+
+A trilha cobre mudanças de preço e estado de produtos, criação manual e restauração de backups, emissão de convites, conclusão de cadastro, provisionamento no terminal e mudança de estado de operadores. Para cada operação confirmada, o evento é gravado na mesma transação SQLite. Os eventos ficam fora do documento de estoque, o que preserva a trilha ao restaurar uma cópia. Senhas, códigos de convite, cookies e conteúdo de backups ficam fora do registro. A coleta começa com a instalação desta versão e abrange operações administrativas confirmadas após esse momento.
+
+- [Auditoria antes das operações](docs/evidencias/d12-antes-de-operacoes.png)
+- [Histórico após alterar produto, restaurar backup e mudar o estado da conta](docs/evidencias/d12-historico-gestor.png)
+- [Consulta a 390 px com rolagem da tabela pelo teclado](docs/evidencias/d12-historico-mobile.png)
+
+O Chrome confirmou a consulta pelo gestor e o bloqueio do operador. Os 13 testes automatizados passaram e verificaram preservação após restauração, paginação sem duplicatas, ausência de credenciais e exclusão de tentativas recusadas ou mudanças sem efeito. As verificações usaram um banco temporário.
