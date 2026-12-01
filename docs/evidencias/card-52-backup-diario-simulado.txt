@@ -1,0 +1,7 @@
+[2026-11-30T21:39:18-03:00] Primeira cópia automática externa criada em 2026-11-30T21:39:18-03:00. Saldo 7, preço R$ 100,00.
+[2026-11-30T21:39:18-03:00] Marca temporal de teste ajustada em SQLite e no arquivo externo para 2026-11-29T21:39:43-03:00. Idade inicial simulada: 23h59min35s.
+[2026-11-30T21:39:28-03:00] Antes do limiar de 24 horas, permaneceu uma cópia externa e uma cópia no SQLite.
+[2026-11-30T21:40:18-03:00] Após o limiar, o agendador criou stocklab-auto-1796085618.json em 2026-11-30T21:40:18-03:00 e uma cópia no SQLite.
+[2026-11-30T21:40:18-03:00] SHA-256 do JSON externo conferido e dados da cópia iguais aos dados atuais da origem.
+[2026-11-30T21:40:18-03:00] Restauração confirmada em banco SQLite temporário distinto. Saldo 5, preço R$ 100,00 e saída de 2 unidades preservados.
+[2026-11-30T21:40:18-03:00] Resultado: PASSOU com idade da primeira cópia ajustada. A passagem de 24 horas em tempo real ficou fora deste ensaio.
