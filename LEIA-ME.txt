@@ -23,19 +23,28 @@ Em navegadores que restringem armazenamento local em arquivos, a turma pode
 utilizar a extensao Live Server do VS Code ou um servidor local HTTP simples.
 
 AVISO
-Software demonstrativo, sem autenticacao e sem backend; nao usar para dados reais.
+Software demonstrativo. O modo local funciona sem autenticação e sem servidor.
+Use dados fictícios na demonstração.
 
 MODO COMPARTILHADO (Python 3.10+)
 
-Crie uma conta para cada pessoa e inicie o servidor na mesma máquina:
+Crie a conta inicial de gestor e inicie o servidor na mesma máquina:
 
   python3 server.py usuario gestor gestor
-  python3 server.py usuario operador operador
   python3 server.py servir
 
 Abra http://127.0.0.1:8000 e entre primeiro como gestor para inicializar o
 catálogo da demonstração. O operador consulta o estoque e registra entradas
 e saídas. O gestor também administra o catálogo, o inventário e os backups.
+
+Para cadastrar um operador, o gestor abre Usuários > Convidar operador,
+informa o nome de usuário e compartilha o nome e o código com a pessoa.
+O operador abre /cadastro no mesmo servidor, informa o convite e cria a senha.
+O convite vale por 24 horas, é individual e pode ser usado uma vez. Gerar outro
+código para o mesmo usuário substitui o anterior. As contas podem continuar
+sendo provisionadas pelo comando usuario na máquina do servidor.
+Em Usuários, o gestor consulta os perfis e pode inativar ou reativar contas de
+operador. A inativação encerra as sessões abertas da conta.
 
 Para acesso de outros computadores, inicie o servidor com HTTPS:
 
@@ -43,7 +52,8 @@ Para acesso de outros computadores, inicie o servidor com HTTPS:
 
 Abra https://IP-DO-SERVIDOR:8000 com um certificado válido para o endereço e
 confiável nos clientes. O HTTP fica restrito ao acesso pela própria máquina.
-O servidor aceita até cinco tentativas de login por endereço IP a cada minuto.
+O servidor aceita até cinco tentativas por minuto, por endereço IP e por
+operação de login ou cadastro.
 
 O banco fica em ~/.stocklab/stocklab.sqlite3 por padrão. Para mudar o caminho,
 passe "--db CAMINHO" antes de "usuario" ou "servir" em todos os comandos.
