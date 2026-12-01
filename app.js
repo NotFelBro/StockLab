@@ -1,16 +1,62 @@
 /* StockLab v1.5 - cenário fictício para continuidade de projeto. */
 (() => {
   'use strict';
+  const themeKey = 'stocklab.theme';
+  const themeSelectors = document.querySelectorAll('[data-theme-select]');
+  let theme = 'system';
+  try {
+    const savedTheme = localStorage.getItem(themeKey);
+    if (['light', 'dark'].includes(savedTheme)) theme = savedTheme;
+  } catch {
+    // The selector still works when browser storage is unavailable.
+  }
+
+  function applyTheme() {
+    document.documentElement.dataset.theme = theme;
+    for (const selector of themeSelectors) selector.value = theme;
+  }
+
+  applyTheme();
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let themeTransition;
+  for (const selector of themeSelectors) {
+    selector.addEventListener('change', () => {
+      theme = selector.value;
+      themeTransition?.skipTransition();
+      if (document.startViewTransition && !reducedMotion.matches) {
+        themeTransition = document.startViewTransition(applyTheme);
+        const currentTransition = themeTransition;
+        // A rapid second change may cancel the visual transition.
+        currentTransition.ready.catch(() => {});
+        currentTransition.finished.then(() => {
+          if (themeTransition === currentTransition) themeTransition = undefined;
+        });
+      } else {
+        applyTheme();
+      }
+      try {
+        localStorage.setItem(themeKey, theme);
+      } catch {
+        // The preference remains active for the current page.
+      }
+    });
+  }
+
   const shared = document.documentElement.dataset.shared === 'true';
   let account;
   let revision = 0;
   let lastSync;
   let sharedWritePending = false;
+  let usersRequest = 0;
+  let auditRequest = 0;
+  let nextAuditPage = null;
   let draftRefreshPending = false;
   const backupLimit = 32 * 1024 * 1024 - 1024;
   const historyPageSize = 25;
   let historyPage = 1;
   const KEY = 'stocklab.demo.v14';
+  const catalogViewKey = 'stocklab.catalogView';
+  let detailProductId;
   const initialData = () => ({
     products: [
       {id:1,name:'Notebook Slim 14',sku:'INF-101',category:'Informática',price:2899.90,stock:7},
@@ -156,10 +202,203 @@
     data = null;
     lastSync = null;
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+    $('invite-form').reset();
+    usersRequest += 1;
+    $('users-table').replaceChildren();
+    auditRequest += 1;
+    $('audit-table').replaceChildren();
     $('workspace').classList.add('hidden');
     $('login-screen').classList.remove('hidden');
+    $('register-form').classList.add('hidden');
+    $('login-form').classList.remove('hidden');
+    $('login-status').textContent = '';
     $('login-error').textContent = message;
+    if (location.pathname !== '/login') history.replaceState(null, '', '/login');
+    const requestedSection = {'#usuarios': 'Usuários', '#auditoria': 'Auditoria'}[location.hash];
+    if (requestedSection) {
+      $('login-status').textContent = `Entre com uma conta de gestor para abrir ${requestedSection}.`;
+    }
     $('login-name').focus();
+  }
+
+  function showRegistration() {
+    $('login-form').classList.add('hidden');
+    $('register-form').classList.remove('hidden');
+    $('login-screen').classList.remove('hidden');
+    $('register-name').focus();
+  }
+
+  async function registerOperator(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = event.submitter;
+    if (button) button.disabled = true;
+    $('register-error').textContent = '';
+    try {
+      const result = await api('register', {
+        name: $('register-name').value.trim(), code: $('register-code').value.trim(),
+        password: $('register-password').value, confirmation: $('register-confirmation').value
+      });
+      form.reset();
+      $('login-name').value = result.name;
+      showLogin();
+      $('login-status').textContent = 'Conta criada. Entre com a senha que você cadastrou.';
+      $('login-password').focus();
+    } catch (error) {
+      $('register-error').textContent = error.message;
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  async function createInvitation(event) {
+    event.preventDefault();
+    const button = event.submitter;
+    if (button) button.disabled = true;
+    const dialog = $('invite-dialog');
+    const issuer = account;
+    $('invite-error').textContent = '';
+    $('invite-result').classList.add('hidden');
+    $('invite-code').value = '';
+    try {
+      const invite = await api('invitations', {name: $('invite-name').value.trim()});
+      if (!dialog.open || account !== issuer) return;
+      $('invite-result').classList.remove('hidden');
+      $('invite-summary').textContent = `Envie o nome ${invite.name} e o código ao operador. Válido até ${new Date(invite.expires * 1000).toLocaleString('pt-BR')}.`;
+      $('invite-code').value = invite.code;
+      $('invite-code').focus();
+      $('invite-code').select();
+    } catch (error) {
+      if (dialog.open && account === issuer) $('invite-error').textContent = error.message;
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  function openInvitation() {
+    if (!shared || !mayManage() || $('invite-form').querySelector('[type="submit"]').disabled) return;
+    $('invite-form').reset();
+    $('invite-error').textContent = '';
+    $('invite-result').classList.add('hidden');
+    $('invite-dialog').showModal();
+  }
+
+  async function loadUsers() {
+    if (!shared || !mayManage()) return;
+    const request = ++usersRequest;
+    $('users-error').textContent = '';
+    $('users-status').textContent = 'Carregando contas…';
+    try {
+      const accounts = await api('users');
+      if (request !== usersRequest || currentTab !== 'usuarios') return;
+      $('users-table').innerHTML = accounts.map(user => {
+        const name = escape(user.name);
+        const operator = user.role === 'operador';
+        const action = user.active ? 'Inativar' : 'Reativar';
+        return `<tr>
+          <td><strong>${name}</strong></td>
+          <td>${operator ? 'Operador' : 'Gestor'}</td>
+          <td><span class="state-badge ${user.active ? 'good' : 'inactive'}">${user.active ? 'Ativo' : 'Inativo'}</span></td>
+          <td>${operator ? `<div class="table-actions"><button type="button" data-user="${name}" data-active="${user.active}" aria-label="${action}: ${name}">${action}</button></div>` : '—'}</td>
+        </tr>`;
+      }).join('');
+      $('users-status').textContent = `${number(accounts.length)} conta(s)`;
+    } catch (error) {
+      if (request !== usersRequest || currentTab !== 'usuarios') return;
+      if (error.status === 401) {
+        showLogin(error.message);
+        return;
+      }
+      $('users-status').textContent = '';
+      $('users-error').textContent = error.message;
+    }
+  }
+
+  function confirmUserState(button) {
+    const name = button.dataset.user;
+    const active = button.dataset.active === 'false';
+    const label = active ? 'Reativar conta' : 'Inativar conta';
+    openConfirmation({
+      kind: 'user-state',
+      title: `${label}?`,
+      message: active
+        ? `${name} poderá entrar novamente com a própria senha.`
+        : `${name} perderá o acesso. As sessões abertas serão encerradas.`,
+      label,
+      action: async reportError => {
+        try {
+          await api('users/state', {name, active});
+          await loadUsers();
+          notify(active ? 'Conta reativada.' : 'Conta inativada.');
+          return true;
+        } catch (error) {
+          reportError(error.message);
+          return false;
+        }
+      },
+    });
+  }
+
+  function auditRow(event) {
+    const {action, target, details} = event;
+    const state = value => value ? 'Ativo' : 'Inativo';
+    const description = {
+      'product.price': ['Alterou preço', `Produto #${target}`],
+      'product.state': ['Alterou estado do produto', `Produto #${target}`],
+      'backup.create': ['Criou backup', `Backup #${target}`],
+      'backup.restore': ['Restaurou backup', target === 'arquivo externo' ? 'Arquivo externo' : `Backup #${target}`],
+      'account.invite': ['Emitiu convite', target],
+      'account.register': ['Concluiu cadastro', target],
+      'account.state': ['Alterou estado da conta', target],
+      'account.provision': ['Provisionou conta no terminal', target],
+    };
+    const [label, item] = description[action] ?? [action, target];
+    let change = '—';
+    if (action === 'product.price') change = `${money(details.before)} → ${money(details.after)}`;
+    if (action === 'product.state') change = `${state(details.before)} → ${state(details.after)}`;
+    if (action === 'account.state') change = state(details.active);
+    if (details.role) change = details.role === 'gestor' ? 'Gestor' : 'Operador';
+    return `<tr>
+      <td>${new Date(event.occurred_at).toLocaleString('pt-BR')}</td>
+      <td>${escape(event.actor)}</td><td>${escape(label)}</td><td>${escape(item)}</td><td>${escape(change)}</td>
+    </tr>`;
+  }
+
+  async function loadAudit(before = null) {
+    if (!shared || !mayManage()) return;
+    const request = ++auditRequest;
+    const table = $('audit-table');
+    const more = $('audit-more');
+    $('audit-error').textContent = '';
+    $('audit-status').textContent = 'Carregando registros…';
+    if (!before) {
+      nextAuditPage = null;
+      table.replaceChildren();
+      more.classList.add('hidden');
+    }
+    const focusedMore = document.activeElement === more;
+    more.disabled = true;
+    try {
+      const result = await api(before ? `audit?before=${before}` : 'audit');
+      if (request !== auditRequest || currentTab !== 'auditoria') return;
+      table.insertAdjacentHTML('beforeend', result.events.map(auditRow).join(''));
+      nextAuditPage = result.next;
+      more.classList.toggle('hidden', !nextAuditPage);
+      $('audit-status').textContent = table.rows.length ? `${number(table.rows.length)} registro(s) exibido(s)`
+        : 'Nenhuma operação administrativa registrada.';
+      if (focusedMore && !nextAuditPage) $('audit-refresh').focus();
+    } catch (error) {
+      if (request !== auditRequest || currentTab !== 'auditoria') return;
+      if (error.status === 401) {
+        showLogin(error.message);
+        return;
+      }
+      $('audit-status').textContent = '';
+      $('audit-error').textContent = error.message;
+      if (focusedMore) more.focus();
+    } finally {
+      if (request === auditRequest) more.disabled = false;
+    }
   }
 
   async function loadShared() {
@@ -192,25 +431,38 @@
     $('add-btn').classList.toggle('hidden', !manager);
     $('inventory-btn').classList.toggle('hidden', !manager);
     $('backup-tab').classList.toggle('hidden', !manager);
+    $('users-tab').classList.toggle('hidden', !manager);
+    $('audit-tab').classList.toggle('hidden', !manager);
+    $('invite-open').classList.toggle('hidden', !manager);
     $('environment-label').textContent = 'Estoque compartilhado';
     $('environment-detail').textContent = 'Dados no servidor StockLab';
     $('storage-label').textContent = 'Banco central do StockLab';
     $('login-screen').classList.add('hidden');
     $('workspace').classList.remove('hidden');
-    tab('inicio');
+    const managerTab = ['usuarios', 'auditoria'].find(name =>
+      location.pathname === `/${name}` || location.hash === `#${name}`);
+    if (manager && managerTab) tab(managerTab);
+    else if (manager && location.pathname === '/backups') tab('backups');
+    else {
+      tab(location.hash === '#reposicao' ? 'reposicao' : 'inicio');
+      if (managerTab) {
+        notify(managerTab === 'usuarios' ? 'A seção Usuários está disponível para gestores.'
+          : 'A seção Auditoria está disponível para gestores.');
+      }
+    }
   }
 
   async function refreshShared(allowDraft = false) {
     if (!account || sharedWritePending || (draftRefreshPending && !allowDraft)) return false;
     const previousAccount = account;
-    const openDialog = [...document.querySelectorAll('dialog[open]')].at(-1);
+    const openDialog = [...document.querySelectorAll('dialog[open]:not(#product-details-dialog)')].at(-1);
     const statusOnly = openDialog && !allowDraft ? '&check=1' : '';
     try {
       const result = await api(`stock?revision=${revision}${statusOnly}`);
       if (account !== previousAccount || result.revision < revision) return false;
       if (result.revision === revision) {
         showConnection('Conectado');
-      } else if (result.data && (allowDraft || !document.querySelector('dialog[open]'))) {
+      } else if (result.data && (allowDraft || !document.querySelector('dialog[open]:not(#product-details-dialog)'))) {
         applySharedState(result);
         render();
       } else {
@@ -299,10 +551,49 @@
   let currentTab='inicio';
   let notificationTimer;
   function notify(message) { const el=$('toast'); el.textContent=message; el.classList.add('visible'); clearTimeout(notificationTimer); notificationTimer=setTimeout(()=>el.classList.remove('visible'),3500); }
-  function tab(name){ currentTab=name; for(const b of document.querySelectorAll('.nav-link')) b.classList.toggle('active',b.dataset.tab===name); for(const s of document.querySelectorAll('.tab-content')) s.classList.toggle('hidden',s.id!==`tab-${name}`); const titles={inicio:['Visão geral','Visão geral do estoque','Acompanhe os produtos, o saldo registrado e as últimas movimentações.'],produtos:['Produtos','Catálogo de produtos','Cadastre e mantenha as informações dos itens comercializados.'],movimentacoes:['Movimentações','Entradas e saídas','Consulte o histórico de movimentações e registre novas operações.'],backups:['Backups','Cópias de segurança','Revise as cópias de segurança do estoque.'],sobre:['Sobre o sistema','Conheça o StockLab','Informações para a equipe responsável pela evolução desta solução.']}; const [crumb,title,desc]=titles[name]; $('crumb').textContent=crumb;$('page-title').textContent=title;$('page-description').textContent=desc;render(); if (name === 'backups') loadBackups(); }
+  function tab(name) {
+    currentTab = name;
+    if (shared && account) {
+      const path = ['backups', 'usuarios', 'auditoria'].includes(name) ? `/${name}` : '/estoque';
+      const fragment = name === 'reposicao' ? '#reposicao' : '';
+      if (location.pathname !== path || location.hash !== fragment) {
+        history.replaceState(null, '', path + fragment);
+      }
+    }
+    for (const button of document.querySelectorAll('.nav-link')) {
+      const active = button.dataset.tab === name;
+      button.classList.toggle('active', active);
+      if (active) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    }
+    for (const section of document.querySelectorAll('.tab-content')) {
+      section.classList.toggle('hidden', section.id !== `tab-${name}`);
+    }
+
+    const titles = {
+      inicio: ['Visão geral', 'Visão geral do estoque', 'Acompanhe os produtos, o saldo registrado e as últimas movimentações.'],
+      produtos: ['Produtos', 'Catálogo de produtos', 'Cadastre e mantenha as informações dos itens comercializados.'],
+      movimentacoes: ['Movimentações', 'Entradas e saídas', 'Consulte o histórico de movimentações e registre novas operações.'],
+      reposicao: ['Reposição', 'Relatório de reposição', 'Confira quanto falta para cada produto atingir o estoque mínimo.'],
+      backups: ['Backups', 'Cópias de segurança', 'Revise as cópias de segurança do estoque.'],
+      usuarios: ['Usuários', 'Gerenciamento de usuários', 'Convide operadores, consulte os perfis e controle o acesso.'],
+      auditoria: ['Auditoria', 'Auditoria administrativa', 'Consulte quem realizou cada operação e quando.'],
+      sobre: ['Sobre o sistema', 'Conheça o StockLab', 'Informações para a equipe responsável pela evolução desta solução.'],
+    };
+    const [crumb, title, description] = titles[name];
+    $('crumb').textContent = crumb;
+    $('page-title').textContent = title;
+    $('page-description').textContent = description;
+    render();
+    if (name === 'backups') loadBackups();
+    if (name === 'usuarios') loadUsers();
+    if (name === 'auditoria') loadAudit();
+  }
   const minimumOf = product => product.minimum ?? 5;
   const isActive = product => product.active !== false;
   const needsRestock = product => isActive(product) && product.stock < minimumOf(product);
+  const restockProducts = () => data.products.filter(needsRestock).sort((a, b) => a.stock - b.stock);
+  const quantityToRestock = product => minimumOf(product) - product.stock;
   const mayManage = () => !shared || account?.role === 'gestor';
   const status = p => !isActive(p) ? ['Inativo', 'inactive'] : p.stock===0 ? ['Sem estoque','zero'] : needsRestock(p) ? ['Estoque baixo','low'] : ['Disponível','good'];
   function movementDetails(movement) {
@@ -335,8 +626,8 @@
     $('metric-products').textContent=number(data.products.length);
     $('metric-units').textContent=number(data.products.reduce((sum,p)=>sum+p.stock,0));
     $('metric-value').textContent=money(data.products.reduce((cents, product) => cents + Math.round(product.price * 100) * product.stock, 0) / 100);
-    $('metric-alerts').textContent=number(data.products.filter(needsRestock).length);
-    const low=data.products.filter(needsRestock).sort((a,b)=>a.stock-b.stock);
+    const low = restockProducts();
+    $('metric-alerts').textContent = number(low.length);
     $('low-stock-list').innerHTML=low.length?low.map(p=>`<div class="item-row"><div><div class="item-name">${escape(p.name)}</div><div class="item-sub">${escape(p.sku)} · ${escape(p.category)}</div></div><span class="qty-tag">${number(p.stock)} unidade(s)</span></div>`).join(''):'<div class="empty">Nenhum produto em atenção neste momento.</div>';
     const latest=[...data.movements].reverse().slice(0,4);
     $('recent-movements').innerHTML = latest.length ? latest.map(movement => {
@@ -351,6 +642,7 @@
       </div>`;
     }).join('') : '<div class="empty">Ainda não há movimentações registradas.</div>';
     renderProducts();
+    renderRestockReport(low);
     renderHistoryOptions();
     renderMovements();
     renderInventories();
@@ -371,14 +663,129 @@
     );
   }
 
-  function renderProducts(){let products=filtered(); $('table-summary').textContent=`Exibindo ${products.length} de ${data.products.length} produto(s)`;$('product-table').innerHTML=products.length?products.map(p=>{const[s,c]=status(p);return `<tr><td><strong>${escape(p.name)}</strong><small>${escape(p.sku)}</small></td><td>${escape(p.category)}</td><td>${money(p.price)}</td><td>${number(p.stock)}</td><td>${number(minimumOf(p))}</td><td><span class="state-badge ${c}">${s}</span></td><td>${mayManage() ? `<div class="table-actions"><button type="button" data-edit="${p.id}">Editar</button></div>` : '—'}</td></tr>`}).join(''):'<tr><td colspan="7" style="text-align:center;padding:35px">Nenhum produto encontrado.</td></tr>'; }
+  function productBadge(product) {
+    const [label, style] = status(product);
+    return `<span class="state-badge ${style}">${label}</span>`;
+  }
+
+  function productFieldsMarkup(product) {
+    return [
+      ['Categoria', escape(product.category)],
+      ['Valor unitário', money(product.price)],
+      ['Em estoque', number(product.stock)],
+      ['Mínimo', number(minimumOf(product))],
+      ['Situação', productBadge(product)],
+    ].map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
+  }
+
+  function productAction(product, action, label) {
+    return `<button type="button" data-${action}="${product.id}" aria-label="${label}: ${escape(product.name)}">${label}</button>`;
+  }
+
+  function renderProducts() {
+    const products = filtered();
+    const cards = $('catalog-view').value === 'cards';
+    const container = cards ? $('catalog-cards') : $('product-table');
+    const focused = document.activeElement;
+    const focusedAction = container.contains(focused) && focused.matches('[data-details], [data-edit]')
+      ? (focused.dataset.details ? ['details', focused.dataset.details] : ['edit', focused.dataset.edit])
+      : null;
+    $('catalog-table').classList.toggle('hidden', cards);
+    $('catalog-cards').classList.toggle('hidden', !cards);
+    const summary = `Exibindo ${products.length} de ${data.products.length} produto(s)`;
+    if ($('table-summary').textContent !== summary) $('table-summary').textContent = summary;
+    const empty = 'Nenhum produto encontrado.';
+    if (cards) {
+      container.innerHTML = products.length ? products.map(product => `
+        <article class="product-card">
+          <header><h3>${escape(product.name)}</h3><p class="item-sub">${escape(product.sku)}</p></header>
+          <dl class="product-fields">${productFieldsMarkup(product)}</dl>
+          <div class="table-actions">${productAction(product, 'details', 'Ver detalhes')}</div>
+        </article>`).join('') : `<p class="empty">${empty}</p>`;
+    } else {
+      container.innerHTML = products.length ? products.map(product => `
+        <tr>
+          <td><strong>${escape(product.name)}</strong><small>${escape(product.sku)}</small></td>
+          <td>${escape(product.category)}</td><td>${money(product.price)}</td><td>${number(product.stock)}</td>
+          <td>${number(minimumOf(product))}</td><td>${productBadge(product)}</td>
+          <td><div class="table-actions">
+            ${productAction(product, 'details', 'Ver detalhes')}
+            ${mayManage() ? productAction(product, 'edit', 'Editar') : ''}
+          </div></td>
+        </tr>`).join('') : `<tr><td colspan="7">${empty}</td></tr>`;
+    }
+    if (focusedAction) {
+      const [action, id] = focusedAction;
+      (container.querySelector(`[data-${action}="${id}"]`) ?? $('catalog-view')).focus({preventScroll: true});
+    }
+    if ($('product-details-dialog').open) renderProductDetails();
+  }
+
+  function detailMovementList(movements) {
+    return `<ul class="product-detail-movements">${movements.slice().reverse().map(movement => {
+      const {label, sign} = movementDetails(movement);
+      const date = new Date(movement.date).toLocaleString('pt-BR');
+      return `<li><strong>${label} · ${sign}${number(movement.quantity)}</strong>
+        <span>${date}${movement.responsible ? ` · ${escape(movement.responsible)}` : ''}</span>
+        ${movement.note ? `<span>${escape(movement.note)}</span>` : ''}</li>`;
+    }).join('')}</ul>`;
+  }
+
+  function renderProductDetails() {
+    const product = data.products.find(item => item.id === detailProductId);
+    if (!product) {
+      $('product-details-dialog').close();
+      return false;
+    }
+    $('product-details-title').textContent = product.name;
+    $('product-details-sku').textContent = product.sku;
+    $('product-details-fields').innerHTML = productFieldsMarkup(product);
+    $('product-details-edit').classList.toggle('hidden', !mayManage());
+    const move = $('product-details-move');
+    if (!isActive(product) && document.activeElement === move) {
+      $('product-details-dialog').querySelector('[autofocus]').focus();
+    }
+    move.classList.toggle('hidden', !isActive(product));
+    const linked = data.movements.filter(movement => movement.productId === product.id);
+    const legacy = data.movements.filter(movement => !movement.productId && movement.product === product.name);
+    $('product-details-movements').innerHTML = linked.length
+      ? detailMovementList(linked) : '<p class="form-hint">Nenhuma movimentação vinculada.</p>';
+    $('product-details-legacy').classList.toggle('hidden', !legacy.length);
+    $('product-details-legacy-movements').innerHTML = legacy.length ? detailMovementList(legacy) : '';
+    return true;
+  }
+
+  function filteredRestock(products) {
+    const category = $('restock-category').value;
+    return products.filter(product => !category || product.category === category);
+  }
+
+  function renderRestockReport(products) {
+    const visible = filteredRestock(products);
+    $('restock-table').innerHTML = visible.length ? visible.map(product => `
+      <tr>
+        <td><strong>${escape(product.name)}</strong><small>${escape(product.sku)}</small></td>
+        <td>${escape(product.category)}</td>
+        <td>${number(product.stock)}</td>
+        <td>${number(minimumOf(product))}</td>
+        <td><span class="qty-tag">${number(quantityToRestock(product))}</span></td>
+      </tr>`).join('') : '<tr><td colspan="5">Nenhum produto precisa de reposição neste filtro.</td></tr>';
+    const summary = `Exibindo ${number(visible.length)} de ${number(products.length)} produto(s) para reposição`;
+    if ($('restock-summary').textContent !== summary) $('restock-summary').textContent = summary;
+    $('restock-export').disabled = visible.length === 0;
+  }
+
   function renderMovements() {
     const movements = filteredMovements();
     const pages = Math.max(1, Math.ceil(movements.length / historyPageSize));
     historyPage = Math.min(historyPage, pages);
     const offset = (historyPage - 1) * historyPageSize;
-    $('history-pagination').classList.toggle('hidden', pages < 2);
-    $('history-page-status').textContent = `Página ${historyPage} de ${pages} · ${movements.length} movimentações`;
+    $('history-page-actions').classList.toggle('hidden', pages < 2);
+    const pageStatus = $('history-page-status');
+    const summary = pages > 1
+      ? `Página ${historyPage} de ${pages} · ${movements.length} movimentações`
+      : `${movements.length} movimentação(ões)`;
+    if (pageStatus.textContent !== summary) pageStatus.textContent = summary;
     $('history-prev').disabled = historyPage === 1;
     $('history-next').disabled = historyPage === pages;
     const visible = movements.slice(offset, offset + historyPageSize);
@@ -537,7 +944,12 @@
     button.disabled = true;
     $('confirmation-cancel').disabled = true;
     try {
-      if (await confirmedAction(reportError)) $('confirmation-dialog').close();
+      if (await confirmedAction(reportError)) {
+        const dialog = $('confirmation-dialog');
+        dialog.close();
+        if (dialog.dataset.kind === 'inventory') $('inventory-btn').focus();
+        if (dialog.dataset.kind === 'user-state') $('users-refresh').focus();
+      }
     } finally {
       button.disabled = false;
       $('confirmation-cancel').disabled = false;
@@ -558,7 +970,7 @@
     ).join('');
   }
 
-  function openMovement() {
+  function openMovement(productId) {
     if (!data.products.some(isActive)) {
       notify('É necessário ter um produto ativo para movimentar.');
       return;
@@ -567,6 +979,7 @@
     $('movement-error').textContent = '';
     $('movement-dialog').querySelector('.refresh-draft').classList.add('hidden');
     $('move-product').innerHTML = productOptions();
+    if (productId !== undefined) $('move-product').value = productId;
     updateMovementBalance();
     $('movement-dialog').showModal();
   }
@@ -626,6 +1039,10 @@
     const type = $('history-type').value;
     const invalidPeriod = Boolean(start && end && start > end);
     $('history-error').textContent = invalidPeriod ? 'A data final deve ser igual ou posterior à inicial.' : '';
+    for (const id of ['history-start', 'history-end']) {
+      if (invalidPeriod) $(id).setAttribute('aria-invalid', 'true');
+      else $(id).removeAttribute('aria-invalid');
+    }
     if (invalidPeriod) return [];
 
     return data.movements.filter(movement => {
@@ -782,13 +1199,13 @@
     $('backup-error').textContent = '';
     try {
       const backup = await api(`backups/${selected}`);
-      if (request === backupReviewRequest) renderBackupPreview(backup);
+      if (request === backupReviewRequest) renderBackupPreview(backup, $('backup-preview'));
     } catch (error) {
       if (request === backupReviewRequest) $('backup-error').textContent = error.message;
     }
   }
 
-  function renderBackupPreview(backup) {
+  function renderBackupPreview(backup, trigger) {
     reviewedBackup = backup;
     const {products, movements, inventories = []} = backup.data;
     $('backup-summary').textContent = `Cópia de ${backupDate(backup.created)} com ${products.length} produto(s), ${movements.length} movimentação(ões) e ${inventories.length} contagem(ns).` +
@@ -800,6 +1217,7 @@
       `<li>${escape(movement.product)} · ${movementDetails(movement).label} · ${number(movement.quantity)} · ${new Date(movement.date).toLocaleString('pt-BR')}</li>`
     ).join('');
     $('backup-review').classList.remove('hidden');
+    if (document.activeElement === trigger && currentTab === 'backups') $('backup-review-heading').focus();
   }
 
   async function previewUploadedBackup() {
@@ -819,7 +1237,7 @@
         throw new Error('O arquivo selecionado não contém um backup JSON válido.');
       }
       const backup = await api('recovery/preview', {backup: archive});
-      if (request === backupReviewRequest) renderBackupPreview(backup);
+      if (request === backupReviewRequest) renderBackupPreview(backup, input);
     } catch (error) {
       if (request === backupReviewRequest) $('backup-error').textContent = error.message;
     }
@@ -906,6 +1324,16 @@
     downloadCsv('stocklab-produtos.csv', [header, ...rows]);
   }
 
+  function exportRestockReport() {
+    const products = filteredRestock(restockProducts());
+    if (!products.length) return;
+    const header = ['SKU', 'Produto', 'Categoria', 'Saldo atual', 'Estoque mínimo', 'Quantidade a repor'];
+    const rows = products.map(product => [
+      product.sku, product.name, product.category, product.stock, minimumOf(product), quantityToRestock(product),
+    ]);
+    downloadCsv('stocklab-reposicao.csv', [header, ...rows]);
+  }
+
   function exportMovements() {
     const movements = filteredMovements();
     if ($('history-error').textContent) return;
@@ -917,19 +1345,56 @@
     downloadCsv('stocklab-movimentacoes.csv', [header, ...rows]);
   }
 
-  document.querySelectorAll('.nav-link').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.tab)));
-  document.querySelectorAll('[data-open-tab]').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.openTab)));
+  for (const button of document.querySelectorAll('[data-tab], [data-open-tab]')) {
+    button.addEventListener('click', () => {
+      tab(button.dataset.tab ?? button.dataset.openTab);
+      $('page-title').focus();
+    });
+  }
   document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.close).close()));
   $('add-btn').addEventListener('click',()=>openProduct());$('product-form').addEventListener('submit',saveProduct);
-  $('product-table').addEventListener('click', event => {
-    const edit = event.target.closest('[data-edit]');
-    if (edit) openProduct(Number(edit.dataset.edit));
+  const catalogView = $('catalog-view');
+  try {
+    if (localStorage.getItem(catalogViewKey) === 'cards') catalogView.value = 'cards';
+  } catch {
+    // A visualização continua disponível quando o navegador bloqueia o armazenamento.
+  }
+  catalogView.addEventListener('change', () => {
+    try {
+      localStorage.setItem(catalogViewKey, catalogView.value);
+    } catch {
+      // A preferência permanece disponível nesta página.
+    }
+    renderProducts();
   });
+
+  const productDetailsDialog = $('product-details-dialog');
+  $('tab-produtos').addEventListener('click', event => {
+    const edit = event.target.closest('[data-edit]');
+    if (edit && mayManage()) openProduct(Number(edit.dataset.edit));
+    const details = event.target.closest('[data-details]');
+    if (!details) return;
+    detailProductId = Number(details.dataset.details);
+    $('product-details-legacy').open = false;
+    if (renderProductDetails()) productDetailsDialog.showModal();
+  });
+  productDetailsDialog.addEventListener('close', () => {
+    if (productDetailsDialog.open || $('workspace').classList.contains('hidden') ||
+        currentTab !== 'produtos' || document.querySelector('dialog[open]')) return;
+    const container = catalogView.value === 'cards' ? $('catalog-cards') : $('product-table');
+    (container.querySelector(`[data-details="${detailProductId}"]`) ?? catalogView).focus();
+  });
+  $('product-details-edit').addEventListener('click', () => {
+    if (mayManage()) openProduct(detailProductId);
+  });
+  $('product-details-move').addEventListener('click', () => openMovement(detailProductId));
   $('input-stock').addEventListener('input', updateAdjustmentReason);
   $('input-state').addEventListener('change', updateAdjustmentReason);
   $('search-input').addEventListener('input',renderProducts);$('category-filter').addEventListener('change',renderProducts);
-  $('move-btn').addEventListener('click',openMovement);$('movement-form').addEventListener('submit',saveMovement);
+  $('move-btn').addEventListener('click', () => openMovement());$('movement-form').addEventListener('submit',saveMovement);
   $('export-btn').addEventListener('click',exportCsv);
+  $('restock-category').addEventListener('change', () => renderRestockReport(restockProducts()));
+  $('restock-export').addEventListener('click', exportRestockReport);
   $('move-product').addEventListener('change', updateMovementBalance);
   $('move-type').addEventListener('change', updateMovementBalance);
   $('move-quantity').addEventListener('input', updateMovementBalance);
@@ -957,8 +1422,15 @@
       renderMovements();
     });
   }
-  $('history-prev').addEventListener('click', () => { historyPage -= 1; renderMovements(); });
-  $('history-next').addEventListener('click', () => { historyPage += 1; renderMovements(); });
+  for (const [id, step, fallback] of [['history-prev', -1, 'history-next'], ['history-next', 1, 'history-prev']]) {
+    const button = $(id);
+    button.addEventListener('click', () => {
+      const hadFocus = document.activeElement === button;
+      historyPage += step;
+      renderMovements();
+      if (hadFocus && button.disabled) $(fallback).focus();
+    });
+  }
   $('export-local-stock').addEventListener('click', exportLocalStock);
   $('history-export').addEventListener('click', exportMovements);
   $('inventory-btn').addEventListener('click', openInventory);
@@ -973,14 +1445,33 @@
   $('backup-restore').addEventListener('click', restoreBackup);
   $('login-form').addEventListener('submit', signIn);
   $('logout-btn').addEventListener('click', signOut);
+  $('register-form').addEventListener('submit', registerOperator);
+  $('invite-form').addEventListener('submit', createInvitation);
+  $('invite-dialog').addEventListener('close', () => {
+    if (!$('invite-dialog').open) $('invite-form').reset();
+  });
+  $('invite-open').addEventListener('click', openInvitation);
+  $('users-invite').addEventListener('click', openInvitation);
+  $('users-refresh').addEventListener('click', loadUsers);
+  $('audit-refresh').addEventListener('click', () => loadAudit());
+  $('audit-more').addEventListener('click', () => {
+    if (nextAuditPage) loadAudit(nextAuditPage);
+  });
+  $('users-table').addEventListener('click', event => {
+    const button = event.target.closest('[data-user]');
+    if (button && shared && mayManage()) confirmUserState(button);
+  });
   if (shared) {
     $('workspace').classList.add('hidden');
-    loadShared().catch(error => showLogin(error.status === 401 ? '' : error.message));
+    if (location.pathname === '/cadastro') showRegistration();
+    else if (location.pathname === '/login') showLogin();
+    else loadShared().catch(error => showLogin(error.status === 401 ? '' : error.message));
     setInterval(() => refreshShared(), 5000);
     window.addEventListener('offline', () => showConnection('Sem conexão'));
     window.addEventListener('online', () => refreshShared());
   } else {
-    render();
+    if (location.hash === '#reposicao') tab('reposicao');
+    else render();
     $('local-recovery').classList.toggle('hidden', corruptSnapshot === null);
     if (notifyOnLoad) notify('Não foi possível carregar os dados locais.');
   }
