@@ -1807,3 +1807,122 @@ A trilha cobre mudanças de preço e estado de produtos, criação manual e rest
 - [Consulta a 390 px com rolagem da tabela pelo teclado](docs/evidencias/d12-historico-mobile.png)
 
 O Chrome confirmou a consulta pelo gestor e o bloqueio do operador. Os 13 testes automatizados passaram e verificaram preservação após restauração, paginação sem duplicatas, ausência de credenciais e exclusão de tentativas recusadas ou mudanças sem efeito. As verificações usaram um banco temporário.
+
+## D4 — Política de retirada de produtos de circulação
+
+A regra em vigor no StockLab é a inativação reversível. O gestor pode inativar e reativar um produto no modo compartilhado. A demonstração local permite a mesma operação sem conta. A aplicação não oferece exclusão física de produtos.
+
+O ID, o SKU, o saldo físico e o histórico são preservados. Produtos inativos continuam consultáveis por filtro e com histórico acessível. Saem dos seletores de movimentação e contagem e dos alertas de reposição. O SKU continua reservado, inclusive durante a inatividade. No modo compartilhado, a alteração de estado é registrada na auditoria.
+
+A política foi aprovada pelo responsável em 1º de dezembro de 2026. A retirada de circulação será feita por inativação reversível. Qualquer proposta de expurgo exige aprovação específica e avaliação das referências, do histórico e dos backups.
+
+[Cartão de formalização no Trello](https://trello.com/c/Y2WXtCDk)
+
+## D17.5 — Acessibilidade visual e desempenho
+
+O catálogo filtrado em cards foi verificado no Chrome a 1440 × 900 e 390 × 844, nos temas claro e escuro. A borda do campo de busca passou de 1,67:1 para 3,55:1 no tema claro e de 3,11:1 para 4,32:1 no escuro, acima do limiar de 3:1 para identificar o controle. O texto principal mediu 14,74:1 e 16,27:1, respectivamente, e o botão primário mediu 5,26:1 nos dois temas.
+
+Em ambos os tamanhos, a busca retornou um card, o foco visível mediu 2 px, Tab avançou ao filtro de categoria e Escape fechou o formulário de movimentação. O fundo ficou estático com a preferência de movimento reduzido e a página não teve rolagem horizontal. Na amostra depois do ajuste, o Chrome registrou entre 1,7 e 2,4 ms de layout e entre 3,6 e 5,9 ms de script por navegação e interação medida. Esses valores descrevem apenas a execução local com oito produtos.
+
+[Desktop antes](docs/evidencias/d17-5-antes-desktop.png) · [Desktop depois](docs/evidencias/d17-5-depois-desktop.png) · [Mobile antes](docs/evidencias/d17-5-antes-mobile.png) · [Mobile depois](docs/evidencias/d17-5-depois-mobile.png)
+
+No modo compartilhado, uma entrada com a observação “Evidência D17” foi salva em um banco temporário e exibida no histórico.
+
+## Meu perfil
+
+Gestores e operadores podem abrir **Meu perfil**, consultar o usuário e o cargo e editar o nome de exibição e o e-mail. Os campos editáveis pertencem à conta da sessão autenticada. O identificador de login e o cargo são atribuídos pelo servidor e preservam os vínculos existentes com histórico e permissões.
+
+A conferência no Chrome salvou e reabriu o perfil com os dados persistidos. O teste de regressão cobre acesso sem sessão, isolamento entre contas, e-mail inválido e rejeição de campos de cargo ou identidade no envio.
+
+## D17.4 — Animações e estados visuais
+
+Os controles, modais, mudanças de área e avisos usam transições de 200 ms. A mudança de tema usa 240 ms. O menu móvel pode ser recolhido e reaberto, com seu estado indicado por `aria-expanded`. Os formulários de produto e movimentação mostram o estado de gravação no botão e bloqueiam reenvios simultâneos. O sucesso tem mensagem de confirmação e a falha de validação fica no formulário.
+
+No Chrome, foram conferidos abertura e recolhimento do menu a 390 px, transição de 200 ms no tema escuro, ausência de animação com movimento reduzido, erro ao tentar uma saída maior que o saldo e entrada válida registrada no histórico com mensagem de sucesso.
+
+## Protótipo sincronizado e fluxogramas editáveis
+
+A página **StockLab 1.5 · Aplicação atual** reúne 32 frames editáveis e 189 controles conectados. As referências foram capturadas do StockLab em execução com dados de teste. Há pontos de entrada para gestor, operador, autenticação móvel e estados de erro. A navegação do protótipo representa os fluxos da interface; a autenticação e as gravações reais foram verificadas no aplicativo.
+
+Os fluxogramas cobrem D1–D10 em páginas próprias e incluem contas e sessão, auditoria, migração SQLite, perfil e apresentação. O arquivo Draw.io também documenta as diferenças entre a demonstração local e o ambiente compartilhado.
+
+[Protótipo atualizado no Figma](https://www.figma.com/design/M2IPAC8CPCrBMuALDtfrmm/StockLab?node-id=38-339) · [Fluxogramas editáveis](docs/Fluxogramas_StockLab.drawio)
+
+## Cadastro aberto no modo compartilhado
+
+O cadastro atual usa nome, Gmail e senha, e cria uma conta de operador. O nome cadastrado funciona como usuário, e o Gmail também pode ser usado no login com a senha do StockLab. Contas legadas continuam acessíveis pelo nome de usuário. O cadastro valida o formato do Gmail sem confirmar a titularidade do endereço. A trilha de auditoria mantém os eventos de cadastro e os registros históricos de convites emitidos quando o fluxo anterior estava em vigor.
+
+## Aprovação do acesso ao estoque
+
+Novas contas cadastradas pelo site aguardam aprovação após o primeiro login. O formulário tem os campos **Gmail ou usuário** e **Senha**. Após a autenticação, a tela de acesso ao estoque registra a solicitação, e o gestor confere a referência e confirma o acesso em **Usuários**. A tela de espera consulta a aprovação e abre o estoque quando ela chega. A conta segue com o perfil de operador. Contas anteriores mantêm seu acesso. Esse fluxo substitui o código de promoção a gestor.
+
+## Validação complementar do acesso compartilhado
+
+As rotas `/login/` e `/cadastro/` redirecionam para as URLs sem barra final. O modo compartilhado usa o servidor Python na porta 8000. Na ocorrência de conexão recusada, a inicialização do servidor restabeleceu o acesso e ambas as páginas responderam com HTTP 200. A restauração de páginas pelo histórico solicita nova validação da sessão.
+
+A lista **Usuários** agrupa a referência e **Confirmar acesso**. A ação **Inativar** fica separada. Em telas estreitas, os dados aparecem acima das ações. Uma amostra com dados fictícios no Chrome confirmou o layout em 360 e 1.000 px sem rolagem horizontal. O teste de regressão verificou que o estoque fica bloqueado até a aprovação e que a conta liberada mantém o perfil de operador.
+
+No banco de desenvolvimento, foram excluídas cinco contas e verificada a remoção dos perfis, sessões e solicitações. Depois foi provisionada uma conta de gestor com acesso verificado à área **Usuários**. A troca de senha encerrou as sessões anteriores.
+
+## Papel de parede e indicador de conexão
+
+O painel, o login e o cadastro usam o [papel de parede em WebP](assets/wallpaper/painel-logistico.webp), com 32.850 bytes e resolução de 1672 × 941 px. A compressão reduziu em 97,4% o tamanho em relação ao PNG original. A animação alterna deslocamento e zoom a cada 7,84 segundos por direção. Com movimento reduzido, o fundo fica estático.
+
+O cartão **Conexão com o StockLab** consulta o servidor a cada cinco segundos na autenticação e exibe o estado da conexão. A rota pública `/api/health` respondeu com HTTP 200 e `{"status":"online"}`. Os 17 testes automatizados passaram. As capturas mostram a tela de login servida pelo StockLab. As transições para indisponibilidade e perda de conexão ainda precisam de validação no navegador.
+
+- [Login no Chrome a 1440 × 900](docs/evidencias/login-conexao-desktop.png)
+- [Login no Chrome a 390 × 844](docs/evidencias/login-conexao-mobile.png)
+- [Cartão do requisito no Trello](https://trello.com/c/uStwQUg1)
+
+## Segurança e privacidade do modo compartilhado
+
+A API já restringia o estoque a sessões autorizadas e reservava a administração de usuários, a auditoria e os backups ao gestor. As senhas usam scrypt com salt individual. O servidor armazena apenas o hash dos identificadores de sessão, e o navegador recebe o cookie com `HttpOnly` e `SameSite=Strict`. Em HTTPS, o cookie também usa `Secure`.
+
+A revisão acrescentou CSP, bloqueio de frames, política de referência `no-referrer` e HSTS em HTTPS. Requisições POST de outro site são recusadas. A linha de acesso registra método e código HTTP, omitindo caminho e parâmetros. O cadastro e o provisionamento por terminal exigem senhas de 12 a 1.024 caracteres. A política de cadastro não altera as credenciais existentes.
+
+Trecho de `server.py` que restringe a política de conteúdo e o transporte.
+
+```python
+self.send_header('Content-Security-Policy',
+                 "default-src 'none'; script-src 'self'; style-src 'self'; "
+                 "img-src 'self'; connect-src 'self'; base-uri 'none'; "
+                 "form-action 'self'; frame-ancestors 'none'")
+if self.server.scheme == 'https':
+    self.send_header('Strict-Transport-Security', 'max-age=31536000')
+```
+
+`python3 -m unittest discover -s tests -q` executou 18 testes com sucesso. As regressões verificaram cabeçalhos em HTTP e no modo HTTPS simulado, sinalizadores dos cookies, rejeição de POST entre sites com HTTP 403, política de senha, isolamento entre perfis, encerramento de sessões e autorização de operadores e gestores.
+
+A senha legada do gestor usada durante o desenvolvimento precisa ser substituída antes da exposição à rede. A validação HTTPS com o certificado do ambiente final e a auditoria independente permanecem pendentes. [Cartão de segurança no Trello](https://trello.com/c/RJanK4Y6)
+
+## Aula 05 — Entrega parcial integrada do StockLab 1.5
+
+### O que mudou e por quê
+
+O StockLab integrou o acesso ao estoque, a aprovação de operadores e as preferências de uso para separar responsabilidades na operação diária. No modo compartilhado, o servidor valida credenciais e permissões e persiste estoque e perfis em SQLite. No modo de demonstração, o estoque e o tema ficam no navegador. O protótipo Figma apresenta a navegação proposta. Os fluxogramas editáveis documentam as regras de negócio.
+
+| Demanda | Impacto e resultado | Evidência |
+| --- | --- | --- |
+| Acesso compartilhado | `index.html`, `app.js` e `server.py` integram cadastro, sessão, aprovação, estoque e perfil. | Testes de cadastro, rotas privadas, aprovação e isolamento de perfis. [Login e rotas](https://trello.com/c/duT4bZX8) · [Perfil](https://trello.com/c/PN2QHjyy) |
+| Retirada de produtos | A inativação preserva saldo, SKU e histórico, com reativação pelo gestor. | Política aprovada e descrita na seção D4. [Cartão D4](https://trello.com/c/Y2WXtCDk) |
+| Interface e acessibilidade | `styles.css` e `app.js` integram transições, movimento reduzido, estados de operação e catálogo responsivo. | [Desktop](docs/evidencias/d17-5-depois-desktop.png) · [Celular](docs/evidencias/d17-5-depois-mobile.png) |
+| Documentação visual | O protótipo registra os fluxos da versão e o Draw.io organiza as regras do sistema. | [Protótipo](https://www.figma.com/design/M2IPAC8CPCrBMuALDtfrmm/StockLab?node-id=38-339) · [Fluxogramas](docs/Fluxogramas_StockLab.drawio) |
+| Conexão e segurança | O login consulta o servidor. As respostas usam política de conteúdo e controles de sessão. | [Captura do login](docs/evidencias/login-conexao-desktop.png) · [Conexão](https://trello.com/c/uStwQUg1) · [Segurança](https://trello.com/c/RJanK4Y6) |
+
+### Demonstração da entrega
+
+1. Abra o modo compartilhado com um banco de demonstração e uma conta gestora provisionada. Mostre o indicador **Servidor online** no login.
+2. Em outra sessão, cadastre um operador com dados fictícios. Entre com Gmail ou usuário e senha. Mostre a tela de acesso e clique em **Solicitar código**.
+3. Na sessão do gestor, abra **Usuários**, atualize a lista e confirme o acesso do operador. Mostre o código de referência com dados fictícios.
+4. Volte à sessão do operador. Mostre a abertura automática do estoque, consulte **Produtos** e altere o nome de exibição em **Meu perfil**. Reabra o perfil para demonstrar a persistência. Alterne o tema para demonstrar a preferência da interface.
+
+O servidor precisa estar ativo. A primeira inicialização do catálogo exige uma sessão de gestor. As verificações automatizadas usam bancos temporários. O protótipo demonstra a navegação, e o aplicativo em execução demonstra a autenticação e a persistência.
+
+### Pendências e definição de pronto
+
+- O indicador do login tem rota e capturas verificadas. As transições para indisponibilidade e perda de conexão ainda precisam de conferência no navegador.
+- O ensaio de estoque compartilhado foi feito em dois contextos locais. A validação do cartão #51 ainda depende de dois computadores físicos e HTTPS com certificado confiável.
+- A exposição à rede depende de substituir a senha de desenvolvimento do gestor e validar o certificado no ambiente final.
+- O Trello deve identificar o responsável de cada demanda. Onde não houver responsável indicado, a atribuição precisa ser confirmada pela equipe.
+
+Uma demanda concluída tem proposta atendida, implementação preservada, fluxo demonstrável, evidência vinculada e limitações registradas. A versão 1.5 é entregue como parcial com as pendências acima. [Enunciado da Aula 05](docs/SENAI_Aula_05_Sem_Cronograma.pdf)

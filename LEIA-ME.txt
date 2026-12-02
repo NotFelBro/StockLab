@@ -37,14 +37,21 @@ Abra http://127.0.0.1:8000 e entre primeiro como gestor para inicializar o
 catálogo da demonstração. O operador consulta o estoque e registra entradas
 e saídas. O gestor também administra o catálogo, o inventário e os backups.
 
-Para cadastrar um operador, o gestor abre Usuários > Convidar operador,
-informa o nome de usuário e compartilha o nome e o código com a pessoa.
-O operador abre /cadastro no mesmo servidor, informa o convite e cria a senha.
-O convite vale por 24 horas, é individual e pode ser usado uma vez. Gerar outro
-código para o mesmo usuário substitui o anterior. As contas podem continuar
-sendo provisionadas pelo comando usuario na máquina do servidor.
+No login, selecione Criar conta e informe usuário, Gmail e senha do StockLab.
+Use uma senha de 12 a 1024 caracteres para novas contas.
+A conta criada tem perfil de operador. Depois, entre com o nome ou Gmail e
+a senha cadastrada. Contas antigas continuam usando o nome de usuário.
+O servidor valida o formato do Gmail, sem enviar confirmação ao endereço.
+O Gmail de login é separado do e-mail de contato editável em Meu perfil.
+Contas também podem ser provisionadas pelo comando usuario no servidor.
 Em Usuários, o gestor consulta os perfis e pode inativar ou reativar contas de
 operador. A inativação encerra as sessões abertas da conta.
+
+Após o primeiro login de uma nova conta cadastrada pelo site, clique em
+Solicitar código na tela de acesso ao estoque. O gestor abre Usuários, atualiza
+a lista, confere o código de referência e seleciona Confirmar acesso.
+A tela de espera abre o estoque automaticamente após a aprovação, com
+permissões de operador. As contas já existentes continuam com seu acesso.
 
 Para acesso de outros computadores, inicie o servidor com HTTPS:
 
@@ -83,3 +90,17 @@ e backups programados são recursos do servidor.
 Se os dados locais estiverem inválidos, "Restaurar dados" abre a confirmação
 de recuperação. O navegador guarda a cópia original na chave
 "stocklab.demo.v14.recovery" antes de reiniciar a demonstração.
+
+Persistência SQLite (D13)
+O servidor migra o estoque antigo na primeira abertura do banco. Produtos,
+movimentações e inventários passam a usar tabelas relacionadas. Backups
+stocklab-backup-v1 continuam disponíveis para exportação e recuperação.
+
+Antes de atualizar, pare o servidor e preserve uma cópia do banco SQLite.
+Para voltar à versão anterior, pare o servidor e execute com a versão atual:
+
+  python3 server.py --db /caminho/stocklab.sqlite3 reverter-estoque
+
+Em seguida, inicie a versão anterior apontando para o mesmo banco. A reversão
+reconstitui o documento com a revisão atual. Abrir o banco novamente com a
+versão atual normaliza o estoque outra vez.
