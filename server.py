@@ -6,6 +6,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import secrets
 import sqlite3
 import ssl
@@ -24,6 +25,7 @@ ROOT = Path(__file__).resolve().parent
 ASSETS = {
     '/app.js': ('app.js', 'text/javascript'),
     '/styles.css': ('styles.css', 'text/css'),
+    '/assets/wallpaper/painel-logistico.webp': ('assets/wallpaper/painel-logistico.webp', 'image/webp'),
     **{
         f'/assets/wallpaper/{layout}-{icon}.svg': (
             f'assets/wallpaper/{layout}-{icon}.svg', 'image/svg+xml'
@@ -35,13 +37,31 @@ ASSETS = {
 MANAGER_PAGES = {'/backups', '/usuarios', '/auditoria'}
 APP_PAGES = {'/', '/login', '/cadastro', '/estoque'} | MANAGER_PAGES
 SESSION_SECONDS = 8 * 60 * 60
-INVITATION_SECONDS = 24 * 60 * 60
 BACKUP_SECONDS = 24 * 60 * 60
 LOGIN_WINDOW = 60
 LOGIN_LIMIT = 5
 MAX_NUMBER = 2**53 - 1
 MAX_RECOVERY_REQUEST = 32 * 1024 * 1024
 MAX_ARCHIVE_BYTES = MAX_RECOVERY_REQUEST - 1024
+
+
+STOCK_ENTITIES = {
+    'products': ('stock_products', {
+        'id': 'INTEGER NOT NULL UNIQUE', 'name': 'TEXT NOT NULL', 'sku': 'TEXT NOT NULL',
+        'category': 'TEXT NOT NULL', 'price': 'BLOB NOT NULL', 'stock': 'INTEGER NOT NULL',
+        'minimum': 'INTEGER', 'active': 'INTEGER',
+    }),
+    'movements': ('stock_movements', {
+        'id': 'INTEGER NOT NULL UNIQUE', 'type': 'TEXT NOT NULL', 'quantity': 'INTEGER NOT NULL',
+        'product': 'TEXT NOT NULL', 'productId': 'INTEGER REFERENCES stock_products(id)',
+        'date': 'TEXT NOT NULL', 'note': 'TEXT',
+    }),
+    'inventories': ('stock_inventories', {
+        'productId': 'INTEGER REFERENCES stock_products(id)', 'product': 'TEXT NOT NULL',
+        'previous': 'INTEGER NOT NULL', 'counted': 'INTEGER NOT NULL', 'reason': 'TEXT NOT NULL',
+        'date': 'TEXT NOT NULL', 'responsible': 'TEXT NOT NULL',
+    }),
+}
 
 
 class ApiError(Exception):
@@ -117,6 +137,7 @@ def timestamp():
 
 def database(path):
     conn = sqlite3.connect(path, timeout=10)
+    conn.execute('PRAGMA foreign_keys = ON')
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -127,11 +148,14 @@ def initialize(conn):
             name TEXT PRIMARY KEY, role TEXT NOT NULL, salt BLOB NOT NULL, password BLOB NOT NULL,
             active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))
         );
+        CREATE TABLE IF NOT EXISTS user_profiles (
+            name TEXT PRIMARY KEY REFERENCES users(name), display_name TEXT NOT NULL, email TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS operator_access (
+            name TEXT PRIMARY KEY REFERENCES users(name), request_code TEXT
+        );
         CREATE TABLE IF NOT EXISTS sessions (
             token TEXT PRIMARY KEY, name TEXT NOT NULL, expires INTEGER NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS invitations (
-            name TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS stock (
             id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, payload TEXT NOT NULL
@@ -147,8 +171,25 @@ def initialize(conn):
     """)
     with conn:
         conn.execute('BEGIN IMMEDIATE')
-        if not any(column['name'] == 'active' for column in conn.execute('PRAGMA table_info(users)')):
+        user_columns = {column['name'] for column in conn.execute('PRAGMA table_info(users)')}
+        if 'active' not in user_columns:
             conn.execute('ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))')
+        if 'login_email' not in user_columns:
+            conn.execute('ALTER TABLE users ADD COLUMN login_email TEXT')
+        conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS users_login_email ON users(login_email COLLATE NOCASE)')
+        conn.execute("""CREATE TABLE IF NOT EXISTS stock_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL,
+            has_inventories INTEGER NOT NULL, extra TEXT NOT NULL
+        )""")
+        for table, fields in STOCK_ENTITIES.values():
+            columns = ', '.join(f'"{field}" {definition}' for field, definition in fields.items())
+            conn.execute(f'CREATE TABLE IF NOT EXISTS {table} '
+                         f'(position INTEGER PRIMARY KEY, {columns}, extra TEXT NOT NULL)')
+        legacy = conn.execute('SELECT revision, payload FROM stock WHERE id = 1').fetchone()
+        if legacy:
+            require(current(conn)['data'] is None, 'O banco contém dois formatos de estoque ativos.', 409)
+            save_stock(conn, legacy['revision'], json.loads(legacy['payload']), check_backup_size=False)
+            conn.execute('DELETE FROM stock WHERE id = 1')
 
 
 def password_digest(password, salt):
@@ -160,19 +201,81 @@ def token_digest(token):
 
 
 def current_revision(conn):
-    row = conn.execute('SELECT revision FROM stock WHERE id = 1').fetchone()
+    row = conn.execute('SELECT revision FROM stock_state WHERE id = 1').fetchone()
     return row['revision'] if row else 0
 
 
 def current(conn):
-    row = conn.execute('SELECT revision, payload FROM stock WHERE id = 1').fetchone()
-    return {'revision': row['revision'], 'data': json.loads(row['payload'])} if row else {
-        'revision': 0, 'data': None
-    }
+    if conn.in_transaction:
+        return read_stock(conn)
+    with conn:
+        conn.execute('BEGIN')
+        return read_stock(conn)
 
 
-def encode(data):
-    return json.dumps(data, ensure_ascii=False, allow_nan=False)
+def read_stock(conn):
+    state = conn.execute('SELECT * FROM stock_state WHERE id = 1').fetchone()
+    if state is None:
+        return {'revision': 0, 'data': None}
+    data = json.loads(state['extra'])
+    for key, (table, fields) in STOCK_ENTITIES.items():
+        if key == 'inventories' and not state['has_inventories']:
+            continue
+        items = []
+        for row in conn.execute(f'SELECT * FROM {table} ORDER BY position'):
+            item = json.loads(row['extra'])
+            for field in fields:
+                if row[field] is not None:
+                    item[field] = bool(row[field]) if field == 'active' else row[field]
+            items.append(item)
+        data[key] = items
+    return {'revision': state['revision'], 'data': data}
+
+
+def save_stock(conn, revision, data, *, check_backup_size=True):
+    validate(data)
+    if check_backup_size:
+        stock_payload(data)
+    extra = {key: value for key, value in data.items() if key not in STOCK_ENTITIES}
+    conn.execute('INSERT OR REPLACE INTO stock_state VALUES (1, ?, ?, ?)',
+                 (revision, 'inventories' in data, encode(extra)))
+    for table, _ in reversed(tuple(STOCK_ENTITIES.values())):
+        conn.execute(f'DELETE FROM {table}')
+    product_ids = {item['id'] for item in data['products']}
+    for key, (table, fields) in STOCK_ENTITIES.items():
+        columns = ', '.join(f'"{field}"' for field in fields)
+        placeholders = ', '.join('?' for _ in range(len(fields) + 2))
+        rows = []
+        for position, item in enumerate(data.get(key, [])):
+            values = {field: item[field] for field in fields if field in item}
+            # Backups antigos podem referenciar produtos que já não existem.
+            if 'productId' in values and values['productId'] not in product_ids:
+                del values['productId']
+            extra = {field: value for field, value in item.items() if field not in values}
+            rows.append((position, *(values.get(field) for field in fields), encode(extra)))
+        conn.executemany(f'INSERT INTO {table} (position, {columns}, extra) VALUES ({placeholders})', rows)
+
+
+def rollback_stock(conn):
+    with conn:
+        conn.execute('BEGIN IMMEDIATE')
+        schema = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'stock_state'"
+        ).fetchone()
+        if schema is None:
+            return
+        state = current(conn)
+        if state['data'] is not None:
+            conn.execute('INSERT INTO stock VALUES (1, ?, ?)',
+                         (state['revision'], encode(state['data'], compact=True)))
+        conn.execute('DELETE FROM stock_state')
+        for table, _ in reversed(tuple(STOCK_ENTITIES.values())):
+            conn.execute(f'DELETE FROM {table}')
+
+
+def encode(data, *, compact=False):
+    separators = (',', ':') if compact else None
+    return json.dumps(data, ensure_ascii=False, allow_nan=False, separators=separators)
 
 
 def record_audit(conn, actor, action, target, details=None):
@@ -201,16 +304,15 @@ def backup_archive(raw, created):
 
 
 def stock_payload(data):
-    raw = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+    raw = encode(data, compact=True)
     backup_archive(raw, int(time.time()))
     return raw
 
 
 def make_backup(conn):
-    row = conn.execute('SELECT payload FROM stock WHERE id = 1').fetchone()
-    require(row is not None, 'Ainda não há dados para copiar.', 409)
-    raw = row['payload']
-    validate(json.loads(raw))
+    data = current(conn)['data']
+    require(data is not None, 'Ainda não há dados para copiar.', 409)
+    raw = encode(data, compact=True)
     archive = backup_archive(raw, int(time.time()))
     cursor = conn.execute('INSERT INTO backups(created, payload, checksum) VALUES (?, ?, ?)',
                           (archive['created'], raw, archive['checksum']))
@@ -222,11 +324,10 @@ def export_automatic_backup(conn, directory):
                  default=0)
     if time.time() - latest < BACKUP_SECONDS:
         return
-    row = conn.execute('SELECT payload FROM stock WHERE id = 1').fetchone()
-    if row is None:
+    data = current(conn)['data']
+    if data is None:
         return
-    raw = row['payload']
-    validate(json.loads(raw))
+    raw = encode(data, compact=True)
     created = int(time.time())
     archive = backup_archive(raw, created)
     with NamedTemporaryFile(mode='w', encoding='utf-8', dir=directory,
@@ -337,6 +438,23 @@ def apply_change(user, previous, operation):
 
 
 class Handler(BaseHTTPRequestHandler):
+    server_version = 'StockLab'
+    sys_version = ''
+
+    def log_request(self, code='-', size='-'):
+        self.log_message('%s %s', self.command, code)
+
+    def security_headers(self):
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Content-Security-Policy',
+                         "default-src 'none'; script-src 'self'; style-src 'self'; "
+                         "img-src 'self'; connect-src 'self'; base-uri 'none'; "
+                         "form-action 'self'; frame-ancestors 'none'")
+        if self.server.scheme == 'https':
+            self.send_header('Strict-Transport-Security', 'max-age=31536000')
+
     def limit_auth_attempts(self, action):
         now = time.monotonic()
         key = (action, self.client_address[0])
@@ -357,7 +475,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', f'{media}; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
-        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.security_headers()
         if cookie:
             self.send_header('Set-Cookie', cookie)
         self.end_headers()
@@ -371,6 +489,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Location', location)
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Content-Length', '0')
+        self.security_headers()
         self.end_headers()
 
     def payload(self, maximum=8 * 1024 * 1024):
@@ -394,6 +513,10 @@ class Handler(BaseHTTPRequestHandler):
             require(user is not None, 'Entre para acessar o estoque compartilhado.', 401)
         return dict(user) if user is not None else None
 
+    @staticmethod
+    def pending_access(conn, name):
+        return conn.execute('SELECT request_code FROM operator_access WHERE name = ?', (name,)).fetchone()
+
     def do_GET(self):
         self.handle_request('GET')
 
@@ -404,12 +527,16 @@ class Handler(BaseHTTPRequestHandler):
         request = urlsplit(self.path)
         path = request.path
         try:
+            if method == 'GET' and path in {'/login/', '/cadastro/'}:
+                self.redirect(path[:-1])
+                return
             if method == 'GET' and path in APP_PAGES:
                 with closing(database(self.server.db_path)) as conn:
                     user = self.user(conn, required=False)
-                if path == '/' or (user and path in ('/login', '/cadastro')):
-                    self.redirect('/estoque' if user else '/login')
-                elif not user and (path == '/estoque' or path in MANAGER_PAGES):
+                    authorized = user and self.pending_access(conn, user['name']) is None
+                if path == '/' or (user and path == '/cadastro') or (authorized and path == '/login'):
+                    self.redirect('/estoque' if authorized else '/login')
+                elif not authorized and (path == '/estoque' or path in MANAGER_PAGES):
                     self.redirect('/login')
                 elif path in MANAGER_PAGES and user['role'] != 'gestor':
                     self.redirect('/estoque')
@@ -429,7 +556,8 @@ class Handler(BaseHTTPRequestHandler):
             require(path.startswith('/api/'), 'Página não encontrada.', 404)
             if method == 'POST':
                 origin = self.headers.get('Origin')
-                require(not origin or origin == f'{self.server.scheme}://{self.headers.get("Host")}',
+                require(self.headers.get('Sec-Fetch-Site') != 'cross-site' and (
+                    not origin or origin == f'{self.server.scheme}://{self.headers.get("Host")}'),
                         'Origem da requisição inválida.', 403)
             with closing(database(self.server.db_path)) as conn:
                 result, cookie = self.route(conn, method, path, parse_qs(request.query))
@@ -442,17 +570,27 @@ class Handler(BaseHTTPRequestHandler):
             self.reply({'error': 'Banco indisponível. Tente novamente.'}, 503)
 
     def route(self, conn, method, path, query):
+        if method == 'GET' and path == '/api/health':
+            conn.execute('SELECT revision FROM stock_state LIMIT 1').fetchone()
+            return {'status': 'online'}, None
         if method == 'POST' and path == '/api/login':
             self.limit_auth_attempts('login')
-            body = self.payload()
-            name = body.get('name')
+            body = self.payload(16 * 1024)
+            identifier = body.get('name')
             password = body.get('password')
-            require(label(name, 80) and isinstance(password, str) and password, 'Usuário ou senha inválidos.', 401)
-            row = conn.execute('SELECT salt, password FROM users WHERE name = ? AND active = 1', (name,)).fetchone()
+            require(label(identifier, 254) and isinstance(password, str) and 0 < len(password) <= 1024,
+                    'Usuário, Gmail ou senha inválidos.', 401)
+            identifier = identifier.strip()
+            row = conn.execute(
+                'SELECT name, salt, password FROM users WHERE active = 1 '
+                'AND (name = ? OR login_email = ? COLLATE NOCASE) ORDER BY (name = ?) DESC LIMIT 1',
+                (identifier, identifier, identifier)
+            ).fetchone()
             salt = row['salt'] if row else bytes(16)
             digest = password_digest(password, salt)
             require(row is not None and hmac.compare_digest(digest, row['password']),
-                    'Usuário ou senha inválidos.', 401)
+                    'Usuário, Gmail ou senha inválidos.', 401)
+            name = row['name']
             token = secrets.token_urlsafe(32)
             expires = int(time.time()) + SESSION_SECONDS
             with conn:
@@ -461,7 +599,7 @@ class Handler(BaseHTTPRequestHandler):
                     'SELECT role FROM users WHERE name = ? AND active = 1 AND salt = ? AND password = ?',
                     (name, salt, row['password'])
                 ).fetchone()
-                require(current_user is not None, 'Usuário ou senha inválidos.', 401)
+                require(current_user is not None, 'Usuário, Gmail ou senha inválidos.', 401)
                 conn.execute('DELETE FROM sessions WHERE expires <= ? OR token = ?',
                              (int(time.time()), token_digest(self.session_token())))
                 conn.execute('INSERT INTO sessions VALUES (?, ?, ?)', (token_digest(token), name, expires))
@@ -473,6 +611,18 @@ class Handler(BaseHTTPRequestHandler):
             self.limit_auth_attempts('register')
             return self.register_operator(conn), None
         user = self.user(conn)
+        if method == 'POST' and path == '/api/logout':
+            with conn:
+                conn.execute('DELETE FROM sessions WHERE token = ?', (token_digest(self.session_token()),))
+            secure = '; Secure' if self.server.scheme == 'https' else ''
+            return {}, 'stocklab=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' + secure
+        if method == 'POST' and path == '/api/access/request':
+            return self.request_operator_access(conn), None
+        pending = self.pending_access(conn, user['name'])
+        if method == 'GET' and path == '/api/access':
+            return {'name': user['name'], 'approved': pending is None,
+                    'requested': bool(pending and pending['request_code'])}, None
+        require(pending is None, 'Aguarde a aprovação do gestor para acessar o estoque.', 403)
         if method == 'GET' and path == '/api/stock':
             revision = current_revision(conn)
             if query.get('revision') == [str(revision)]:
@@ -480,11 +630,6 @@ class Handler(BaseHTTPRequestHandler):
             if query.get('check') == ['1']:
                 return {'revision': revision}, None
             return dict(current(conn), user=user), None
-        if method == 'POST' and path == '/api/logout':
-            with conn:
-                conn.execute('DELETE FROM sessions WHERE token = ?', (token_digest(self.session_token()),))
-            secure = '; Secure' if self.server.scheme == 'https' else ''
-            return {}, 'stocklab=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' + secure
         if method == 'POST' and path == '/api/stock':
             body = self.payload()
             with conn:
@@ -495,15 +640,25 @@ class Handler(BaseHTTPRequestHandler):
                         'O estoque mudou. Atualize os dados e revise a operação.', 409)
                 candidate = apply_change(user, base['data'], body.get('operation'))
                 revision = base['revision'] + 1
-                conn.execute('INSERT OR REPLACE INTO stock VALUES (1, ?, ?)', (revision, stock_payload(candidate)))
+                save_stock(conn, revision, candidate)
                 audit_product_change(conn, user['name'], base['data'], candidate, body['operation'])
             return {'data': candidate, 'revision': revision}, None
+        if path == '/api/profile':
+            return self.profile(conn, user, method), None
         require(user['role'] == 'gestor', 'Esta ação requer perfil de gestor.', 403)
-        if method == 'POST' and path == '/api/invitations':
-            return self.create_invitation(conn, user['name']), None
+        if method == 'POST' and path == '/api/access/approve':
+            return self.approve_operator_access(conn), None
         if method == 'GET' and path == '/api/users':
-            accounts = conn.execute('SELECT name, role, active FROM users ORDER BY name COLLATE NOCASE, name')
-            return [{**dict(account), 'active': bool(account['active'])} for account in accounts], None
+            accounts = conn.execute("""
+                SELECT u.name, u.role, u.active, r.name AS pending, r.request_code
+                FROM users u LEFT JOIN operator_access r ON r.name = u.name
+                ORDER BY u.name COLLATE NOCASE, u.name
+            """)
+            return [
+                {'name': row['name'], 'role': row['role'], 'active': bool(row['active']),
+                 **({'accessPending': True, 'requestCode': row['request_code']} if row['pending'] else {})}
+                for row in accounts
+            ], None
         if method == 'POST' and path == '/api/users/state':
             return self.change_operator_state(conn, user['name']), None
         if method == 'GET' and path == '/api/audit':
@@ -529,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
             return {'id': identifier}, None
         if method == 'POST' and path == '/api/recovery/preview':
             backup = self.unpack_backup(self.payload(MAX_RECOVERY_REQUEST).get('backup'))
-            return dict(backup, revision=current(conn)['revision']), None
+            return dict(backup, revision=current_revision(conn)), None
         if method == 'POST' and path == '/api/recovery':
             body = self.payload(MAX_RECOVERY_REQUEST)
             backup = self.unpack_backup(body.get('backup'))
@@ -540,52 +695,91 @@ class Handler(BaseHTTPRequestHandler):
                 body = self.payload()
                 backup = self.read_backup(conn, identifier)
                 return self.restore_backup(conn, backup, body.get('revision'), user['name']), None
-            return dict(self.read_backup(conn, identifier), revision=current(conn)['revision']), None
+            return dict(self.read_backup(conn, identifier), revision=current_revision(conn)), None
         raise ApiError(HTTPStatus.NOT_FOUND, 'Rota não encontrada.')
 
-    def create_invitation(self, conn, actor):
-        name = self.payload().get('name')
-        require(label(name, 80), 'Informe um usuário válido.')
-        name = name.strip()
-        token = secrets.token_urlsafe(24)
-        expires = int(time.time()) + INVITATION_SECONDS
-        with conn:
-            conn.execute('BEGIN IMMEDIATE')
-            require(conn.execute('SELECT 1 FROM users WHERE name = ?', (name,)).fetchone() is None,
-                    'Este usuário já existe.', 409)
-            conn.execute('DELETE FROM invitations WHERE expires <= ?', (int(time.time()),))
-            conn.execute('''INSERT INTO invitations (name, token, expires) VALUES (?, ?, ?)
-                            ON CONFLICT(name) DO UPDATE SET token = excluded.token, expires = excluded.expires''',
-                         (name, token_digest(token), expires))
-            record_audit(conn, actor, 'account.invite', name)
-        return {'name': name, 'code': token, 'expires': expires}
+    def profile(self, conn, user, method):
+        if method == 'POST':
+            body = self.payload()
+            require(body.keys() == {'displayName', 'email'}, 'Campos de perfil inválidos.')
+            display_name, email = body['displayName'], body['email']
+            require(isinstance(display_name, str) and len(display_name.strip()) <= 80,
+                    'Informe um nome de exibição de até 80 caracteres.')
+            require(isinstance(email, str) and len(email.strip()) <= 254 and (
+                not email.strip() or re.fullmatch(r'[^\s@]+@[^\s@]+', email.strip())
+            ), 'Informe um e-mail válido.')
+            with conn:
+                conn.execute('BEGIN IMMEDIATE')
+                user = self.user(conn)
+                conn.execute("""
+                    INSERT INTO user_profiles VALUES (?, ?, ?)
+                    ON CONFLICT(name) DO UPDATE SET display_name = excluded.display_name, email = excluded.email
+                """, (user['name'], display_name.strip(), email.strip()))
+            return {**user, 'displayName': display_name.strip(), 'email': email.strip()}
+        row = conn.execute('SELECT display_name, email FROM user_profiles WHERE name = ?', (user['name'],)).fetchone()
+        return {**user, 'displayName': row['display_name'] if row else '', 'email': row['email'] if row else ''}
 
     def register_operator(self, conn):
-        body = self.payload()
-        name, code, password = (body.get(field) for field in ('name', 'code', 'password'))
-        require(label(name, 80), 'Informe um usuário válido.')
-        require(isinstance(code, str) and len(code.strip()) == 32,
-                'Convite inválido ou expirado.', 403)
-        require(isinstance(password, str) and password, 'Informe uma senha.')
-        require(password == body.get('confirmation'), 'As senhas são diferentes.')
-        name = name.strip()
-        digest = token_digest(code.strip())
-        require(conn.execute('SELECT 1 FROM invitations WHERE name = ? AND token = ? AND expires > ?',
-                             (name, digest, int(time.time()))).fetchone() is not None,
-                'Convite inválido ou expirado.', 403)
+        body = self.payload(16 * 1024)
+        require(body.keys() == {'name', 'email', 'password'}, 'Campos de cadastro inválidos.')
+        name, email, password = (body[field] for field in ('name', 'email', 'password'))
+        require(label(name, 80) and '@' not in name, 'Informe um nome de usuário sem @.')
+        require(label(email, 254), 'Informe um endereço @gmail.com válido.')
+        name, email = name.strip(), email.strip().lower()
+        require(re.fullmatch(r'[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9._+-]+)?@gmail\.com', email),
+                'Informe um endereço @gmail.com válido.')
+        require(isinstance(password, str) and 12 <= len(password) <= 1024,
+                'Use uma senha de 12 a 1024 caracteres.')
         salt = secrets.token_bytes(16)
         password_hash = password_digest(password, salt)
         with conn:
             conn.execute('BEGIN IMMEDIATE')
-            deleted = conn.execute('DELETE FROM invitations WHERE name = ? AND token = ? AND expires > ?',
-                                   (name, digest, int(time.time())))
-            require(deleted.rowcount == 1, 'Convite inválido ou expirado.', 403)
             require(conn.execute('SELECT 1 FROM users WHERE name = ?', (name,)).fetchone() is None,
-                    'Este usuário já existe.', 409)
-            conn.execute('INSERT INTO users (name, role, salt, password) VALUES (?, ?, ?, ?)',
-                         (name, 'operador', salt, password_hash))
+                    'Este nome de usuário já está em uso.', 409)
+            require(conn.execute(
+                'SELECT 1 FROM users WHERE login_email = ? COLLATE NOCASE OR name = ? COLLATE NOCASE',
+                (email, email)
+            ).fetchone() is None, 'Este Gmail já está em uso.', 409)
+            conn.execute(
+                'INSERT INTO users (name, role, salt, password, login_email) VALUES (?, ?, ?, ?, ?)',
+                (name, 'operador', salt, password_hash, email)
+            )
+            conn.execute('INSERT INTO user_profiles VALUES (?, ?, ?)', (name, name, email))
+            conn.execute('INSERT INTO operator_access (name) VALUES (?)', (name,))
             record_audit(conn, name, 'account.register', name, {'role': 'operador'})
         return {'name': name}
+
+    def request_operator_access(self, conn):
+        with conn:
+            conn.execute('BEGIN IMMEDIATE')
+            user = self.user(conn)
+            pending = self.pending_access(conn, user['name'])
+            if pending is None:
+                return {'name': user['name'], 'approved': True, 'requested': False}
+            if pending['request_code'] is None:
+                conn.execute('UPDATE operator_access SET request_code = ? WHERE name = ?',
+                             (secrets.token_hex(4).upper(), user['name']))
+                record_audit(conn, user['name'], 'account.access_requested', user['name'])
+        return {'name': user['name'], 'approved': False, 'requested': True}
+
+    def approve_operator_access(self, conn):
+        body = self.payload()
+        name, code = body.get('name'), body.get('code')
+        require(label(name, 80) and isinstance(code, str) and re.fullmatch(r'[A-F0-9]{8}', code),
+                'Solicitação inválida.')
+        with conn:
+            conn.execute('BEGIN IMMEDIATE')
+            actor = self.user(conn)
+            require(actor['role'] == 'gestor' and self.pending_access(conn, actor['name']) is None,
+                    'Esta ação requer perfil de gestor.', 403)
+            removed = conn.execute(
+                "DELETE FROM operator_access WHERE name = ? AND request_code = ? AND EXISTS ("
+                "SELECT 1 FROM users WHERE name = ? AND role = 'operador' AND active = 1)",
+                (name, code, name)
+            )
+            require(removed.rowcount == 1, 'Solicitação indisponível. Atualize a lista.', 409)
+            record_audit(conn, actor['name'], 'account.access_approved', name, {'role': 'operador'})
+        return {}
 
     def change_operator_state(self, conn, actor):
         body = self.payload()
@@ -599,6 +793,7 @@ class Handler(BaseHTTPRequestHandler):
             conn.execute('UPDATE users SET active = ? WHERE name = ?', (active, name))
             if not active:
                 conn.execute('DELETE FROM sessions WHERE name = ?', (name,))
+                conn.execute('UPDATE operator_access SET request_code = NULL WHERE name = ?', (name,))
             if bool(account['active']) != active:
                 record_audit(conn, actor, 'account.state', name, {'active': active})
         return {'name': name, 'role': 'operador', 'active': active}
@@ -613,8 +808,7 @@ class Handler(BaseHTTPRequestHandler):
             if base['data'] is not None:
                 make_backup(conn)
             revision = base['revision'] + 1
-            conn.execute('INSERT OR REPLACE INTO stock VALUES (1, ?, ?)',
-                         (revision, stock_payload(backup['data'])))
+            save_stock(conn, revision, backup['data'])
             record_audit(conn, actor, 'backup.restore', backup.get('id', 'arquivo externo'))
         return {'data': backup['data'], 'revision': revision}
 
@@ -649,6 +843,7 @@ def main():
     account = commands.add_parser('usuario')
     account.add_argument('name')
     account.add_argument('role', choices=('gestor', 'operador'))
+    commands.add_parser('reverter-estoque')
     serve = commands.add_parser('servir')
     serve.add_argument('--host', default='127.0.0.1')
     serve.add_argument('--port', default=8000, type=int)
@@ -667,25 +862,34 @@ def main():
             serve.error('Para servir na rede, informe --cert e --key para usar HTTPS.')
     os.umask(0o077)
     path = Path(args.db).expanduser()
+    if args.command == 'reverter-estoque':
+        if not path.is_file():
+            parser.error('Banco de dados não encontrado.')
+        with closing(database(path)) as conn:
+            rollback_stock(conn)
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(database(path)) as conn:
         initialize(conn)
         if args.command == 'usuario':
             password = getpass.getpass('Senha: ')
-            if not label(args.name, 80) or not password:
-                parser.error('Usuário ou senha inválidos.')
+            if not label(args.name, 80) or not 12 <= len(password) <= 1024:
+                parser.error('Informe um usuário válido e uma senha de 12 a 1024 caracteres.')
             if password != getpass.getpass('Confirme a senha: '):
                 parser.error('As senhas são diferentes.')
             salt = secrets.token_bytes(16)
             digest = password_digest(password, salt)
             with conn:
                 conn.execute('BEGIN IMMEDIATE')
+                if conn.execute('SELECT 1 FROM users WHERE login_email = ? COLLATE NOCASE', (args.name,)).fetchone():
+                    parser.error('Este identificador pertence ao Gmail de uma conta existente.')
                 conn.execute('''INSERT INTO users (name, role, salt, password) VALUES (?, ?, ?, ?)
                                 ON CONFLICT(name) DO UPDATE SET role = excluded.role, salt = excluded.salt,
                                     password = excluded.password,
                                     active = CASE WHEN excluded.role = 'gestor' THEN 1 ELSE users.active END''',
                              (args.name, args.role, salt, digest))
                 conn.execute('DELETE FROM sessions WHERE name = ?', (args.name,))
+                conn.execute('DELETE FROM operator_access WHERE name = ?', (args.name,))
                 record_audit(conn, f'Terminal ({getpass.getuser()})', 'account.provision', args.name,
                              {'role': args.role})
             return

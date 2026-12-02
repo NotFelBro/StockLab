@@ -190,6 +190,29 @@
     $('connection-status').classList.toggle('form-error', status !== 'Conectado');
   }
 
+  let checkingLoginConnection = false;
+
+  function showLoginConnection(state, message) {
+    const status = $('login-server-status');
+    status.dataset.state = state;
+    if (status.textContent !== message) status.textContent = message;
+  }
+
+  async function refreshLoginConnection() {
+    if ($('login-screen').classList.contains('hidden') || checkingLoginConnection || !navigator.onLine) return;
+    checkingLoginConnection = true;
+    try {
+      const response = await fetch('/api/health', {signal: AbortSignal.timeout(4000)});
+      const online = response.ok && (await response.json()).status === 'online';
+      if (online && navigator.onLine) showLoginConnection('online', 'Servidor online');
+      else if (navigator.onLine) showLoginConnection('unavailable', 'Servidor indisponível');
+    } catch {
+      if (navigator.onLine) showLoginConnection('unavailable', 'Servidor indisponível');
+    } finally {
+      checkingLoginConnection = false;
+    }
+  }
+
   function applySharedState(result) {
     data = result.data;
     revision = result.revision;
@@ -197,12 +220,24 @@
     showConnection('Conectado');
   }
 
+  let pendingAccess = null;
+  let accessChecking = false;
+  let accessGeneration = 0;
+  let initialAccessCheck;
+
+  function clearPendingAccess() {
+    accessGeneration += 1;
+    pendingAccess = null;
+    $('access-card').classList.add('hidden');
+    $('login-screen').classList.remove('awaiting-access');
+  }
+
   function showLogin(message = '') {
+    clearPendingAccess();
     account = null;
     data = null;
     lastSync = null;
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-    $('invite-form').reset();
     usersRequest += 1;
     $('users-table').replaceChildren();
     auditRequest += 1;
@@ -211,6 +246,8 @@
     $('login-screen').classList.remove('hidden');
     $('register-form').classList.add('hidden');
     $('login-form').classList.remove('hidden');
+    refreshLoginConnection();
+    setPasswordVisibility(false);
     $('login-status').textContent = '';
     $('login-error').textContent = message;
     if (location.pathname !== '/login') history.replaceState(null, '', '/login');
@@ -225,6 +262,7 @@
     $('login-form').classList.add('hidden');
     $('register-form').classList.remove('hidden');
     $('login-screen').classList.remove('hidden');
+    refreshLoginConnection();
     $('register-name').focus();
   }
 
@@ -236,8 +274,8 @@
     $('register-error').textContent = '';
     try {
       const result = await api('register', {
-        name: $('register-name').value.trim(), code: $('register-code').value.trim(),
-        password: $('register-password').value, confirmation: $('register-confirmation').value
+        name: $('register-name').value.trim(), email: $('register-email').value.trim(),
+        password: $('register-password').value
       });
       form.reset();
       $('login-name').value = result.name;
@@ -249,38 +287,6 @@
     } finally {
       if (button) button.disabled = false;
     }
-  }
-
-  async function createInvitation(event) {
-    event.preventDefault();
-    const button = event.submitter;
-    if (button) button.disabled = true;
-    const dialog = $('invite-dialog');
-    const issuer = account;
-    $('invite-error').textContent = '';
-    $('invite-result').classList.add('hidden');
-    $('invite-code').value = '';
-    try {
-      const invite = await api('invitations', {name: $('invite-name').value.trim()});
-      if (!dialog.open || account !== issuer) return;
-      $('invite-result').classList.remove('hidden');
-      $('invite-summary').textContent = `Envie o nome ${invite.name} e o código ao operador. Válido até ${new Date(invite.expires * 1000).toLocaleString('pt-BR')}.`;
-      $('invite-code').value = invite.code;
-      $('invite-code').focus();
-      $('invite-code').select();
-    } catch (error) {
-      if (dialog.open && account === issuer) $('invite-error').textContent = error.message;
-    } finally {
-      if (button) button.disabled = false;
-    }
-  }
-
-  function openInvitation() {
-    if (!shared || !mayManage() || $('invite-form').querySelector('[type="submit"]').disabled) return;
-    $('invite-form').reset();
-    $('invite-error').textContent = '';
-    $('invite-result').classList.add('hidden');
-    $('invite-dialog').showModal();
   }
 
   async function loadUsers() {
@@ -295,11 +301,20 @@
         const name = escape(user.name);
         const operator = user.role === 'operador';
         const action = user.active ? 'Inativar' : 'Reativar';
-        return `<tr>
-          <td><strong>${name}</strong></td>
-          <td>${operator ? 'Operador' : 'Gestor'}</td>
-          <td><span class="state-badge ${user.active ? 'good' : 'inactive'}">${user.active ? 'Ativo' : 'Inativo'}</span></td>
-          <td>${operator ? `<div class="table-actions"><button type="button" data-user="${name}" data-active="${user.active}" aria-label="${action}: ${name}">${action}</button></div>` : '—'}</td>
+        const statusStyle = !user.active ? 'inactive' : user.accessPending ? 'low' : 'good';
+        return `<tr role="row">
+          <td role="cell" class="user-name"><strong>${name}</strong></td>
+          <td role="cell" class="user-role">${operator ? 'Operador' : 'Gestor'}</td>
+          <td role="cell" class="user-state"><span class="state-badge ${statusStyle}">
+            ${!user.active ? 'Inativo' : !user.accessPending ? 'Ativo' : user.requestCode ? 'Aguardando aprovação' : 'Aguardando solicitação'}
+          </span></td>
+          <td role="cell" class="user-controls ${operator ? '' : 'user-controls-empty'}">${operator ? `<div class="user-actions">
+            ${user.active && user.requestCode ? `<div class="user-access-request">
+              <span class="user-access-code">Código <code>${escape(user.requestCode)}</code></span>
+              <button type="button" class="button primary" data-access-user="${name}" data-access-code="${escape(user.requestCode)}" aria-label="Confirmar acesso de ${name}">Confirmar acesso</button>
+            </div>` : ''}
+            <button type="button" class="button ghost" data-user="${name}" data-active="${user.active}" aria-label="${action}: ${name}">${action}</button>
+          </div>` : '—'}</td>
         </tr>`;
       }).join('');
       $('users-status').textContent = `${number(accounts.length)} conta(s)`;
@@ -348,6 +363,11 @@
       'backup.create': ['Criou backup', `Backup #${target}`],
       'backup.restore': ['Restaurou backup', target === 'arquivo externo' ? 'Arquivo externo' : `Backup #${target}`],
       'account.invite': ['Emitiu convite', target],
+      'account.management_requested': ['Solicitou acesso à gestão', target],
+      'account.management_issued': ['Emitiu código de gestão', target],
+      'account.management_granted': ['Ativou acesso à gestão', target],
+      'account.access_requested': ['Solicitou acesso ao estoque', target],
+      'account.access_approved': ['Aprovou acesso ao estoque', target],
       'account.register': ['Concluiu cadastro', target],
       'account.state': ['Alterou estado da conta', target],
       'account.provision': ['Provisionou conta no terminal', target],
@@ -419,10 +439,13 @@
       }
     }
 
+    clearPendingAccess();
     account = result.user;
     applySharedState(result);
     const manager = account.role === 'gestor';
-    $('account-label').textContent = `${account.name} · ${manager ? 'Gestor' : 'Operador'}`;
+    updateProfileLabel(account.name);
+    $('demo-avatar').classList.add('hidden');
+    $('profile-open').classList.remove('hidden');
     $('logout-btn').classList.remove('hidden');
     $('reset-btn').classList.add('hidden');
     $('export-local-stock').classList.add('hidden');
@@ -433,7 +456,6 @@
     $('backup-tab').classList.toggle('hidden', !manager);
     $('users-tab').classList.toggle('hidden', !manager);
     $('audit-tab').classList.toggle('hidden', !manager);
-    $('invite-open').classList.toggle('hidden', !manager);
     $('environment-label').textContent = 'Estoque compartilhado';
     $('environment-detail').textContent = 'Dados no servidor StockLab';
     $('storage-label').textContent = 'Banco central do StockLab';
@@ -521,20 +543,145 @@
     }
   }
 
+  function updateProfileLabel(name) {
+    $('account-avatar').textContent = [...name.trim()].slice(0, 2).join('').toUpperCase();
+    $('account-label').textContent = `${name} · ${account.role === 'gestor' ? 'Gestor' : 'Operador'}`;
+  }
+
+  let profileRequest = 0;
+  async function requestProfile(body) {
+    const dialog = $('profile-dialog');
+    const fields = $('profile-fields');
+    const request = ++profileRequest;
+    fields.disabled = true;
+    $('profile-save').disabled = true;
+    $('profile-error').textContent = '';
+    $('profile-status').textContent = body ? 'Salvando perfil…' : 'Carregando perfil…';
+    try {
+      const profile = await api('profile', body);
+      if (request !== profileRequest || !dialog.open) return;
+      $('profile-name').value = profile.displayName;
+      $('profile-email').value = profile.email;
+      updateProfileLabel(profile.displayName || profile.name);
+      $('profile-status').textContent = body ? 'Perfil atualizado.' : '';
+      fields.disabled = false;
+    } catch (error) {
+      if (request !== profileRequest || !dialog.open) return;
+      if (error.status === 401) showLogin(error.message);
+      else {
+        $('profile-status').textContent = '';
+        $('profile-error').textContent = error.message;
+        fields.disabled = !body;
+      }
+    } finally {
+      if (request === profileRequest && dialog.open) $('profile-save').disabled = fields.disabled;
+    }
+  }
+
+  function openProfile() {
+    $('profile-form').reset();
+    $('profile-account').textContent = account.name;
+    $('profile-role').textContent = account.role === 'gestor' ? 'Gestor' : 'Operador';
+    $('profile-dialog').showModal();
+    requestProfile();
+  }
+
+  function saveProfile(event) {
+    event.preventDefault();
+    if ($('profile-fields').disabled) return;
+    requestProfile({displayName: $('profile-name').value, email: $('profile-email').value});
+  }
+
+  function renderPendingAccess(access) {
+    const firstRender = pendingAccess === null;
+    pendingAccess = access.name;
+    $('login-name').value = access.name;
+    $('login-screen').classList.add('awaiting-access');
+    $('login-form').classList.add('hidden');
+    $('access-card').classList.remove('hidden');
+    $('access-request').classList.toggle('hidden', access.requested);
+    const message = access.requested
+      ? 'Código solicitado. Assim que um gestor confirmar o acesso, o estoque abrirá automaticamente.'
+      : 'Sua conta está cadastrada. Solicite o código para que um gestor libere seu acesso como operador.';
+    if ($('access-status').textContent !== message) $('access-status').textContent = message;
+    if (firstRender) $('access-title').focus();
+  }
+
+  async function checkAccess(request = false) {
+    if (accessChecking) return;
+    accessChecking = true;
+    const generation = accessGeneration;
+    const button = $('access-request');
+    button.disabled = request;
+    $('access-error').textContent = '';
+    try {
+      const access = await api(request ? 'access/request' : 'access', request ? {} : undefined);
+      if (generation !== accessGeneration) return;
+      if (access.approved) {
+        await loadShared();
+      } else {
+        renderPendingAccess(access);
+        if (request) $('access-title').focus();
+      }
+    } catch (error) {
+      if (generation !== accessGeneration || (!pendingAccess && error.status === 401)) return;
+      if (error.status === 401) showLogin(error.message);
+      else if (pendingAccess) $('access-error').textContent = error.message;
+      else showLogin(error.message);
+    } finally {
+      accessChecking = false;
+      button.disabled = false;
+    }
+  }
+
+  async function approveAccess(button) {
+    button.disabled = true;
+    $('users-error').textContent = '';
+    try {
+      await api('access/approve', {name: button.dataset.accessUser, code: button.dataset.accessCode});
+      await loadUsers();
+      notify('Acesso liberado para o operador.', 'success');
+    } catch (error) {
+      if (error.status === 401) showLogin(error.message);
+      else $('users-error').textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function setPasswordVisibility(visible) {
+    const button = document.querySelector('[data-password-toggle]');
+    $('login-password').type = visible ? 'text' : 'password';
+    button.textContent = visible ? 'Ocultar' : 'Mostrar';
+    button.setAttribute('aria-label', `${button.textContent} senha`);
+  }
+
   async function signIn(event) {
     event.preventDefault();
     const button = event.submitter;
-    if (button) button.disabled = true;
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Entrando…';
+    }
+    $('login-error').textContent = '';
+    $('login-status').textContent = 'Autenticando…';
     try {
+      await initialAccessCheck;
+      if (pendingAccess || account) return;
       await api('login', {
         name: $('login-name').value.trim(), password: $('login-password').value
       });
-      await loadShared();
+      await checkAccess();
     } catch (error) {
       showLogin(error.message);
     } finally {
       $('login-password').value = '';
-      if (button) button.disabled = false;
+      setPasswordVisibility(false);
+      $('login-status').textContent = '';
+      if (button) {
+      button.disabled = false;
+        button.textContent = 'Entrar';
+      }
     }
   }
 
@@ -544,13 +691,37 @@
       showLogin();
     } catch (error) {
       if (error.status === 401) showLogin();
-      else notify(error.message);
+      else notify(error.message, 'error');
     }
   }
 
   let currentTab='inicio';
   let notificationTimer;
-  function notify(message) { const el=$('toast'); el.textContent=message; el.classList.add('visible'); clearTimeout(notificationTimer); notificationTimer=setTimeout(()=>el.classList.remove('visible'),3500); }
+  function notify(message, state = 'info') {
+    const toast = $('toast');
+    toast.dataset.state = state;
+    toast.classList.add('visible');
+    toast.textContent = message;
+    clearTimeout(notificationTimer);
+    notificationTimer = setTimeout(() => {
+      toast.classList.remove('visible');
+      toast.textContent = '';
+    }, 3500);
+  }
+
+  async function saveWithFeedback(form, message, save) {
+    const button = form.querySelector('button[type="submit"]');
+    if (button.disabled) return false;
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = message;
+    try {
+      return await save();
+    } finally {
+      button.textContent = label;
+      button.disabled = false;
+    }
+  }
   function tab(name) {
     currentTab = name;
     if (shared && account) {
@@ -584,6 +755,8 @@
     $('crumb').textContent = crumb;
     $('page-title').textContent = title;
     $('page-description').textContent = description;
+    $('move-btn').classList.toggle('hidden', name !== 'movimentacoes');
+    $('add-btn').classList.toggle('hidden', name === 'movimentacoes' || !mayManage());
     render();
     if (name === 'backups') loadBackups();
     if (name === 'usuarios') loadUsers();
@@ -901,10 +1074,12 @@
       return {...data, products, movements};
     };
 
-    if (!await persist(candidate, reportError, {action: 'product', productId: id || null, fields, note: reason})) return;
+    const operation = {action: 'product', productId: id || null, fields, note: reason};
+    if (!await saveWithFeedback(event.currentTarget, 'Salvando produto…',
+      () => persist(candidate, reportError, operation))) return;
     render();
     $('product-dialog').close();
-    notify(id ? 'Produto atualizado.' : 'Produto cadastrado.');
+    notify(id ? 'Produto atualizado.' : 'Produto cadastrado.', 'success');
   }
 
   let confirmedAction;
@@ -1016,11 +1191,13 @@
       products: data.products.map(item => item.id === id ? {...item, stock} : item),
       movements: appendMovement(product, type, quantity, note)
     });
-    if (!await persist(candidate, reportError, {action: 'movement', productId: id, type, quantity, note})) return;
+    const operation = {action: 'movement', productId: id, type, quantity, note};
+    if (!await saveWithFeedback(event.currentTarget, 'Registrando movimentação…',
+      () => persist(candidate, reportError, operation))) return;
     historyPage = 1;
     render();
     $('movement-dialog').close();
-    notify('Movimentação registrada com sucesso.');
+    notify('Movimentação registrada com sucesso.', 'success');
   }
   function localDay(value) {
     const date = new Date(value);
@@ -1143,7 +1320,7 @@
         if (!await persist(candidate, reportError, {action: 'inventory', productId: product.id, count, note: reason})) return false;
         $('inventory-dialog').close();
         render();
-        notify('Contagem registrada.');
+        notify('Contagem registrada.', 'success');
         return true;
       }
     });
@@ -1185,7 +1362,7 @@
     try {
       await api('backups', {});
       await loadBackups();
-      notify('Backup criado.');
+      notify('Backup criado.', 'success');
     } catch (error) {
       $('backup-error').textContent = error.message;
     }
@@ -1289,7 +1466,7 @@
           applySharedState(result);
           render();
           await loadBackups();
-          notify('Backup restaurado.');
+          notify('Backup restaurado.', 'success');
           return true;
         } catch (error) {
           reportError(error.message);
@@ -1315,7 +1492,7 @@
     link.download = filename;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 500);
-    notify('Exportação concluída.');
+    notify('Exportação concluída.', 'success');
   }
 
   function exportCsv() {
@@ -1344,6 +1521,11 @@
     ]);
     downloadCsv('stocklab-movimentacoes.csv', [header, ...rows]);
   }
+
+  $('menu-toggle').addEventListener('click', event => {
+    const toggle = event.currentTarget;
+    toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+  });
 
   for (const button of document.querySelectorAll('[data-tab], [data-open-tab]')) {
     button.addEventListener('click', () => {
@@ -1387,6 +1569,10 @@
   $('product-details-edit').addEventListener('click', () => {
     if (mayManage()) openProduct(detailProductId);
   });
+  document.querySelector('[data-password-toggle]').addEventListener('click', () => {
+    setPasswordVisibility($('login-password').type === 'password');
+  });
+
   $('product-details-move').addEventListener('click', () => openMovement(detailProductId));
   $('input-stock').addEventListener('input', updateAdjustmentReason);
   $('input-state').addEventListener('change', updateAdjustmentReason);
@@ -1443,36 +1629,58 @@
   $('backup-file').addEventListener('change', previewUploadedBackup);
   $('backup-download').addEventListener('click', downloadBackup);
   $('backup-restore').addEventListener('click', restoreBackup);
+  $('profile-open').addEventListener('click', openProfile);
+  $('profile-form').addEventListener('submit', saveProfile);
+  $('access-request').addEventListener('click', () => checkAccess(true));
+  $('access-logout').addEventListener('click', signOut);
   $('login-form').addEventListener('submit', signIn);
   $('logout-btn').addEventListener('click', signOut);
   $('register-form').addEventListener('submit', registerOperator);
-  $('invite-form').addEventListener('submit', createInvitation);
-  $('invite-dialog').addEventListener('close', () => {
-    if (!$('invite-dialog').open) $('invite-form').reset();
-  });
-  $('invite-open').addEventListener('click', openInvitation);
-  $('users-invite').addEventListener('click', openInvitation);
   $('users-refresh').addEventListener('click', loadUsers);
   $('audit-refresh').addEventListener('click', () => loadAudit());
   $('audit-more').addEventListener('click', () => {
     if (nextAuditPage) loadAudit(nextAuditPage);
   });
   $('users-table').addEventListener('click', event => {
+    if (!shared || !mayManage()) return;
+    const approve = event.target.closest('[data-access-user]');
+    if (approve) {
+      approveAccess(approve);
+      return;
+    }
     const button = event.target.closest('[data-user]');
-    if (button && shared && mayManage()) confirmUserState(button);
+    if (button) confirmUserState(button);
   });
   if (shared) {
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) location.reload();
+    });
     $('workspace').classList.add('hidden');
     if (location.pathname === '/cadastro') showRegistration();
-    else if (location.pathname === '/login') showLogin();
+    else if (location.pathname === '/login') {
+      showLogin();
+      initialAccessCheck = checkAccess();
+    }
     else loadShared().catch(error => showLogin(error.status === 401 ? '' : error.message));
-    setInterval(() => refreshShared(), 5000);
-    window.addEventListener('offline', () => showConnection('Sem conexão'));
-    window.addEventListener('online', () => refreshShared());
+    setInterval(() => {
+      refreshLoginConnection();
+      if (pendingAccess) checkAccess();
+      else refreshShared();
+    }, 5000);
+    const showOffline = () => {
+      showConnection('Sem conexão');
+      showLoginConnection('unavailable', 'Sem conexão');
+    };
+    if (!navigator.onLine) showOffline();
+    window.addEventListener('offline', showOffline);
+    window.addEventListener('online', () => {
+      refreshLoginConnection();
+      refreshShared();
+    });
   } else {
     if (location.hash === '#reposicao') tab('reposicao');
     else render();
     $('local-recovery').classList.toggle('hidden', corruptSnapshot === null);
-    if (notifyOnLoad) notify('Não foi possível carregar os dados locais.');
+    if (notifyOnLoad) notify('Não foi possível carregar os dados locais.', 'error');
   }
 })();

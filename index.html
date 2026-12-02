@@ -5,16 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>StockLab | Painel de estoque</title>
-  <link rel="stylesheet" href="styles.css?v=1.5-d12">
-  <script defer src="app.js?v=1.5-d12"></script>
+  <link rel="stylesheet" href="styles.css?v=1.5-aprovacao">
+  <script defer src="app.js?v=1.5-aprovacao"></script>
 </head>
 <body>
   <div class="layout" id="workspace">
     <a class="skip-link" href="#page-title">Ir para o conteúdo principal</a>
     <aside class="sidebar">
-      <div class="brand"><span class="brand-icon">S<span class="brand-dot">.</span></span><div><strong>StockLab</strong><small>Gestão simplificada</small></div></div>
+      <div class="brand"><span class="brand-icon" aria-hidden="true">S.</span><div><strong>StockLab</strong><small>Gestão simplificada</small></div></div>
       <p class="nav-caption">ESPAÇO DE TRABALHO</p>
-      <nav aria-label="Menu principal" class="navigation">
+      <button type="button" class="button ghost menu-toggle" id="menu-toggle" aria-controls="main-navigation" aria-expanded="true">Menu principal</button>
+      <nav aria-label="Menu principal" class="navigation" id="main-navigation">
         <button class="nav-link active" data-tab="inicio" aria-current="page"><span aria-hidden="true">▦</span> Visão geral</button>
         <button class="nav-link" data-tab="produtos"><span aria-hidden="true">▤</span> Produtos</button>
         <button class="nav-link" data-tab="movimentacoes"><span aria-hidden="true">⇅</span> Movimentações</button>
@@ -27,28 +28,31 @@
       <div class="sidebar-bottom"><div class="mini-pulse"></div><div><strong id="environment-label">Ambiente local</strong><small id="environment-detail">Dados neste navegador</small></div></div>
     </aside>
     <div class="page">
-      <header class="topbar"><div class="breadcrumbs">Workspace <span>/</span> <strong id="crumb">Visão geral</strong></div><div class="top-right"><label class="theme-control">Tema <select data-theme-select><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label><span class="pill demo" id="account-label">● Demonstração</span><a class="button ghost compact local-login-link" href="http://127.0.0.1:8000/login">Entrar no modo compartilhado</a><button type="button" class="button ghost compact hidden" id="logout-btn">Sair</button></div></header>
+      <header class="topbar">
+        <div class="breadcrumbs">Workspace <span>/</span> <strong id="crumb">Visão geral</strong></div>
+        <div class="top-right">
+          <label class="theme-control">Tema <select data-theme-select><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
+          <a class="button ghost compact local-login-link" href="http://127.0.0.1:8000/login">Entrar no modo compartilhado</a>
+          <button type="button" class="button ghost compact hidden" id="logout-btn">Sair</button>
+          <span class="pill demo" id="account-label">● Demonstração</span>
+          <span class="avatar" id="demo-avatar" aria-hidden="true">SL</span>
+          <button type="button" class="button ghost compact hidden" id="profile-open">
+            <span class="avatar" id="account-avatar" aria-hidden="true"></span> Meu perfil
+          </button>
+        </div>
+      </header>
       <main class="main">
-        <div class="wallpaper wallpaper--workspace" aria-hidden="true">
-        <span class="wallpaper-mark">S.</span>
-        <span class="wallpaper-mark wallpaper-mark--second">S.</span>
-        <span class="wallpaper-icon wallpaper-box"></span>
-        <span class="wallpaper-icon wallpaper-chart"></span>
-        <span class="wallpaper-icon wallpaper-tag"></span>
-        <span class="wallpaper-icon wallpaper-arrows"></span>
-        <span class="wallpaper-square"></span>
-        <span class="wallpaper-glow"></span>
-      </div>
-        <section class="hero"><div><div class="eyebrow">SISTEMA DE GESTÃO · VERSÃO 1.5</div><h1 id="page-title" tabindex="-1">Visão geral do estoque</h1><p id="page-description">Acompanhe os produtos, o saldo registrado e as últimas movimentações.</p></div><div class="hero-actions"><button class="button ghost" id="reset-btn" title="Voltar aos dados iniciais">↻ Restaurar dados</button><button class="button primary" id="add-btn">＋ Novo produto</button></div></section>
+        <div class="wallpaper wallpaper--workspace" aria-hidden="true"></div>
+        <section class="hero"><div><div class="eyebrow">SISTEMA DE GESTÃO · VERSÃO 1.5</div><h1 id="page-title" tabindex="-1">Visão geral do estoque</h1><p id="page-description">Acompanhe os produtos, o saldo registrado e as últimas movimentações.</p></div><div class="hero-actions"><button class="button ghost" id="reset-btn" title="Voltar aos dados iniciais">↻ Restaurar dados</button><button class="button primary" id="add-btn">+ Novo produto</button><button class="button primary hidden" id="move-btn">+ Registrar movimentação</button></div></section>
         <p id="connection-status" class="note hidden" role="status"></p>
         <p id="local-recovery" class="form-error hidden" role="alert">Os dados locais estão inválidos. Use Restaurar dados para preservar uma cópia e reiniciar a demonstração.</p>
         <div id="toast" class="toast" role="status" aria-live="polite"></div>
         <section class="tab-content" id="tab-inicio">
           <div class="stat-grid">
-            <div class="stat-card"><div class="stat-heading">Produtos cadastrados <span class="stat-icon">▤</span></div><div class="stat-number" id="metric-products">-</div><div class="stat-caption">Itens no catálogo</div></div>
-            <div class="stat-card"><div class="stat-heading">Unidades em estoque <span class="stat-icon">◈</span></div><div class="stat-number" id="metric-units">-</div><div class="stat-caption">Inclui o saldo de produtos inativos</div></div>
-            <div class="stat-card"><div class="stat-heading">Valor em estoque <span class="stat-icon">R$</span></div><div class="stat-number" id="metric-value">-</div><div class="stat-caption">Inclui o valor de produtos inativos</div></div>
-            <div class="stat-card"><div class="stat-heading">Produtos com alerta <span class="stat-icon warn">!</span></div><div class="stat-number" id="metric-alerts">-</div><div class="stat-caption">Produtos ativos abaixo do mínimo</div></div>
+            <div class="stat-card"><div class="stat-heading">Produtos cadastrados</div><div class="stat-number" id="metric-products">-</div><div class="stat-caption">Itens no catálogo</div></div>
+            <div class="stat-card"><div class="stat-heading">Unidades em estoque</div><div class="stat-number" id="metric-units">-</div><div class="stat-caption">Inclui o saldo de produtos inativos</div></div>
+            <div class="stat-card"><div class="stat-heading">Valor em estoque</div><div class="stat-number" id="metric-value">-</div><div class="stat-caption">Inclui o valor de produtos inativos</div></div>
+            <div class="stat-card"><div class="stat-heading">Produtos com alerta</div><div class="stat-number" id="metric-alerts">-</div><div class="stat-caption">Produtos ativos abaixo do mínimo</div></div>
           </div>
           <div class="two-cols"><div class="panel"><div class="panel-head"><div><h2>Estoque em atenção</h2><p>Produtos que podem exigir reposição.</p></div><button type="button" class="text-button" data-open-tab="reposicao">Ver relatório →</button></div><div id="low-stock-list" class="low-list"></div></div>
           <div class="panel"><div class="panel-head"><div><h2>Últimas movimentações</h2><p>Atividades recentes registradas.</p></div><button class="text-button" data-open-tab="movimentacoes">Ver todas →</button></div><div id="recent-movements" class="movement-list"></div></div></div>
@@ -67,9 +71,9 @@
           </div>
           <div id="catalog-table" class="table-wrap" tabindex="0" role="region" aria-labelledby="catalog-heading"><table><thead><tr><th>Produto</th><th>Categoria</th><th>Valor unitário</th><th>Em estoque</th><th>Mínimo</th><th>Situação</th><th>Ações</th></tr></thead><tbody id="product-table"></tbody></table></div>
           <div id="catalog-cards" class="catalog-cards hidden"></div>
-          <div class="table-footer"><span id="table-summary" role="status"></span><span>StockLab • catálogo</span></div></div>
+          <div class="table-footer"><span id="table-summary" role="status"></span></div></div>
         </section>
-        <section class="tab-content hidden" id="tab-movimentacoes"><div class="panel"><div class="panel-head"><div><h2 id="history-heading">Histórico de movimentações</h2><p>Entradas, saídas e ajustes registrados na aplicação.</p></div><button class="button primary compact" id="move-btn">＋ Registrar movimentação</button></div>
+        <section class="tab-content hidden" id="tab-movimentacoes"><div class="panel"><div class="panel-head"><div><h2 id="history-heading">Histórico de movimentações</h2><p>Entradas, saídas e ajustes registrados na aplicação.</p></div></div>
           <div class="filters history-filters">
             <label>De<input id="history-start" type="date" aria-describedby="history-error"></label>
             <label>Até<input id="history-end" type="date" aria-describedby="history-error"></label>
@@ -144,15 +148,14 @@
               <h2 id="users-heading">Contas do StockLab</h2>
               <div class="users-actions">
                 <button type="button" class="button ghost compact" id="users-refresh">Atualizar lista</button>
-                <button type="button" class="button primary compact" id="users-invite">Convidar operador</button>
               </div>
             </div>
             <p id="users-status" class="filter-message form-hint" role="status"></p>
             <p id="users-error" class="filter-message form-error" role="alert"></p>
-            <div class="table-wrap" tabindex="0" role="region" aria-labelledby="users-heading">
-              <table>
+            <div class="table-wrap users-table-wrap" tabindex="0" role="region" aria-labelledby="users-heading">
+              <table role="table">
                 <thead><tr><th scope="col">Usuário</th><th scope="col">Perfil</th><th scope="col">Estado</th><th scope="col">Ações</th></tr></thead>
-                <tbody id="users-table"></tbody>
+                <tbody id="users-table" role="rowgroup"></tbody>
               </table>
             </div>
           </div>
@@ -176,68 +179,103 @@
             </div>
           </div>
         </section>
-        <section class="tab-content hidden" id="tab-sobre"><div class="panel info-panel"><div class="label-overline">SOBRE O STOCKLAB</div><h2>Uma solução simples para pequenos estoques</h2><button type="button" id="invite-open" class="button ghost hidden">Convidar operador</button><p>O StockLab é um sistema fictício de controle de produtos para um comércio de bairro. Esta versão foi disponibilizada à equipe que assumirá a continuidade do projeto.</p><div class="info-grid"><div><b>Versão</b><span>1.5 (demonstração)</span></div><div><b>Armazenamento</b><span id="storage-label">Local neste navegador</span></div><div><b>Público</b><span>Operadores e gestores</span></div><div><b>Manutenção</b><span>Nova equipe de projeto</span></div></div><h3>Solicitação da empresa</h3><p>A empresa deseja melhorar a confiabilidade das informações, reduzir dificuldades operacionais e planejar a próxima versão. A equipe precisa conhecer o produto antes de propor alterações.</p><div class="note">Esta aplicação é um cenário de aprendizagem. Os dados ficam no navegador no modo local ou no servidor StockLab no modo compartilhado.</div></div></section>
+        <section class="tab-content hidden" id="tab-sobre"><div class="panel about-panel"><div class="panel-head"><div><h2>Sobre o StockLab</h2><p>Informações sobre a aplicação e seus ambientes de uso.</p></div></div><div class="info-panel about-content"><h3>Uma solução simples para pequenos estoques</h3><p>O StockLab é um sistema fictício de controle de produtos para um comércio de bairro. Esta versão foi disponibilizada à equipe que assumirá a continuidade do projeto.</p><div class="info-grid"><div><b>Versão</b><span>1.5 (demonstração)</span></div><div><b>Armazenamento</b><span id="storage-label">Local neste navegador</span></div><div><b>Público</b><span>Operadores e gestores</span></div><div><b>Manutenção</b><span>Nova equipe de projeto</span></div></div><h3>Solicitação da empresa</h3><p>A empresa deseja melhorar a confiabilidade das informações, reduzir dificuldades operacionais e planejar a próxima versão. A equipe precisa conhecer o produto antes de propor alterações.</p><div class="note">Esta aplicação é um cenário de aprendizagem. Os dados ficam no navegador no modo local ou no servidor StockLab no modo compartilhado.</div></div></div></section>
         <footer>StockLab © 2026 · Software fictício para atividade educacional</footer>
       </main>
     </div>
   </div>
   <section class="login-screen hidden" id="login-screen">
     <div class="login-wallpaper">
-      <div class="wallpaper wallpaper--login" aria-hidden="true">
-        <span class="wallpaper-mark">S.</span>
-        <span class="wallpaper-mark wallpaper-mark--second">S.</span>
-        <span class="wallpaper-icon wallpaper-box"></span>
-        <span class="wallpaper-icon wallpaper-chart"></span>
-        <span class="wallpaper-icon wallpaper-tag"></span>
-        <span class="wallpaper-icon wallpaper-arrows"></span>
-        <span class="wallpaper-square"></span>
-        <span class="wallpaper-glow"></span>
-      </div>
+      <div class="wallpaper wallpaper--login" aria-hidden="true"></div>
+      <div class="brand"><span class="brand-icon" aria-hidden="true">S.</span><strong>StockLab</strong></div>
       <div class="login-wallpaper-copy">
-        <div class="brand"><span class="brand-icon" aria-hidden="true">S.</span><strong>StockLab</strong></div>
-        <p>Seu estoque.<br>Sob controle.</p>
+        <p class="login-overline">Gestão simplificada de estoque</p>
+        <p class="login-slogan">Seu estoque.<br> Sob controle.</p>
+        <p class="login-description">Gerencie produtos, acompanhe movimentações e mantenha suas informações organizadas.</p>
+        <p class="login-description login-description--mobile">Gestão simplificada de estoque</p>
+        <div class="login-summary">
+          <h2 class="login-overline">Conexão com o StockLab</h2>
+          <p id="login-server-status" role="status" data-state="checking">Verificando conexão…</p>
+        </div>
       </div>
+      <div class="login-version">StockLab © 2026 · Versão 1.5</div>
     </div>
-    <form id="login-form" class="panel login-card">
-      <h1>Entrar no StockLab</h1>
-      <label>Usuário<input id="login-name" autocomplete="username" required maxlength="80"></label>
-      <label>Senha<input id="login-password" type="password" autocomplete="current-password" required></label>
-      <p id="login-status" class="form-hint" role="status"></p>
-      <p id="login-error" class="form-error" role="alert"></p>
-      <button type="submit" class="button primary">Entrar</button>
-      <a class="auth-link" href="/cadastro">Cadastrar com convite</a>
-      <label class="theme-control">Tema <select data-theme-select><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
-    </form>
-    <form id="register-form" class="panel login-card hidden">
-      <h1>Cadastrar operador</h1>
-      <p class="form-hint">Use o nome de usuário e o código que você recebeu do gestor.</p>
-      <label>Usuário<input id="register-name" autocomplete="username" required maxlength="80"></label>
-      <label>Código do convite<input id="register-code" autocomplete="off" autocapitalize="none" spellcheck="false" required maxlength="32"></label>
-      <label>Senha<input id="register-password" type="password" autocomplete="new-password" required></label>
-      <label>Confirmar senha<input id="register-confirmation" type="password" autocomplete="new-password" required></label>
-      <p id="register-error" class="form-error" role="alert"></p>
-      <button type="submit" class="button primary">Criar conta</button>
-      <a class="auth-link" href="/login">Voltar ao login</a>
-      <label class="theme-control">Tema <select data-theme-select><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
-    </form>
+    <main class="auth-content">
+      <form id="login-form" class="login-card">
+        <div class="auth-intro">
+          <p class="eyebrow">Acesso ao sistema</p>
+          <h1>Bem-vindo!</h1>
+          <p>Entre com suas credenciais.</p>
+        </div>
+        <div class="auth-fields">
+          <label>Gmail ou usuário<input id="login-name" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Seu Gmail ou usuário" required maxlength="254"></label>
+          <div class="auth-password">
+            <label for="login-password">Senha</label>
+            <div class="password-input">
+              <input id="login-password" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+              <button type="button" class="text-button" data-password-toggle aria-controls="login-password" aria-label="Mostrar senha">Mostrar</button>
+            </div>
+          </div>
+        </div>
+        <p id="login-status" class="form-hint" role="status"></p>
+        <p id="login-error" class="form-error" role="alert"></p>
+        <button type="submit" class="button primary">Entrar</button>
+        <p class="form-hint auth-note">Use sua conta StockLab para acessar o estoque.</p>
+        <div class="auth-actions">
+          <a class="auth-link" href="/cadastro">Criar conta</a>
+          <label class="theme-control">Tema <select data-theme-select><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
+        </div>
+      </form>
+      <section class="panel access-card hidden" id="access-card" aria-labelledby="access-title">
+        <p class="eyebrow">Estoque compartilhado</p>
+        <h2 id="access-title" tabindex="-1">Solicitar acesso ao estoque</h2>
+        <p id="access-status" class="form-hint" role="status"></p>
+        <p id="access-error" class="form-error" role="alert"></p>
+        <div class="access-actions">
+          <button type="button" class="button primary" id="access-request">Solicitar código</button>
+          <button type="button" class="button ghost" id="access-logout">Sair</button>
+        </div>
+      </section>
+      <form id="register-form" class="login-card hidden">
+        <div class="auth-intro">
+          <p class="eyebrow">Cadastro</p>
+          <h1>Criar conta</h1>
+          <p>Preencha seus dados para criar uma conta de operador.</p>
+        </div>
+        <div class="auth-fields">
+          <label>Usuário<input id="register-name" autocomplete="username" placeholder="Seu nome de usuário" required maxlength="80"></label>
+          <label>Gmail<input id="register-email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="voce@gmail.com" required maxlength="254"></label>
+          <label>Senha<input id="register-password" type="password" autocomplete="new-password" required minlength="12" maxlength="1024" aria-describedby="register-password-hint"><small id="register-password-hint">Use pelo menos 12 caracteres.</small></label>
+        </div>
+        <p id="register-error" class="form-error" role="alert"></p>
+        <button type="submit" class="button primary">Criar conta</button>
+        <div class="auth-actions">
+          <a class="auth-link" href="/login">Já possui conta? Voltar ao login</a>
+          <label class="theme-control">Tema <select data-theme-select><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
+        </div>
+      </form>
+      <div class="auth-version">StockLab © 2026 · Versão 1.5</div>
+    </main>
   </section>
-  <dialog id="invite-dialog" class="dialog" aria-labelledby="invite-title">
-    <form id="invite-form" class="dialog-inner">
+  <dialog id="profile-dialog" class="dialog" aria-labelledby="profile-title">
+    <form id="profile-form" class="dialog-inner">
       <div class="dialog-top">
-        <h2 id="invite-title">Convidar operador</h2>
-        <button type="button" class="close-btn" data-close="invite-dialog" aria-label="Fechar">✕</button>
+        <div>
+          <h2 id="profile-title">Meu perfil</h2>
+          <p class="form-hint"><span id="profile-account"></span> <span class="pill demo" id="profile-role"></span></p>
+        </div>
+        <button type="button" class="close-btn" data-close="profile-dialog" aria-label="Fechar">✕</button>
       </div>
-      <div class="form-grid">
-        <label class="full">Usuário do operador<input id="invite-name" required maxlength="80" autofocus></label>
-      </div>
-      <p class="form-hint">O convite vale por 24 horas e pode ser usado uma vez. Gerar outro código substitui o convite anterior para este usuário.</p>
-      <p id="invite-error" class="form-error" role="alert"></p>
-      <div id="invite-result" class="form-grid hidden">
-        <p id="invite-summary" class="full form-hint" role="status"></p>
-        <label class="full">Código para compartilhar<input id="invite-code" readonly spellcheck="false"></label>
-      </div>
+      <fieldset class="form-grid" id="profile-fields" disabled>
+        <legend class="form-hint">Dados pessoais</legend>
+        <label class="full">Nome de exibição<input id="profile-name" autocomplete="name" maxlength="80"></label>
+        <label class="full">E-mail de contato<input id="profile-email" type="email" autocomplete="email" maxlength="254" aria-describedby="profile-email-hint"><span class="form-hint" id="profile-email-hint">Este campo não altera o Gmail usado no login.</span></label>
+      </fieldset>
+      <p id="profile-status" class="form-hint" role="status"></p>
+      <p id="profile-error" class="form-error" role="alert"></p>
       <div class="dialog-actions">
-        <button type="submit" class="button primary">Gerar convite</button>
+        <button type="button" class="button ghost" data-close="profile-dialog">Fechar</button>
+        <button type="submit" class="button primary" id="profile-save" disabled>Salvar dados</button>
       </div>
     </form>
   </dialog>
