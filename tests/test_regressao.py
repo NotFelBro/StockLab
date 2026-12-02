@@ -52,7 +52,7 @@ class AccountsMigration(unittest.TestCase):
             initialize(conn)
             initialize(conn)
             self.assertEqual(tuple(conn.execute('SELECT * FROM users').fetchone()),
-                             ('legado', 'gestor', b'sal', b'hash', 1))
+                             ('legado', 'gestor', b'sal', b'hash', 1, None))
 
 
 class StockRegression(unittest.TestCase):
@@ -76,10 +76,11 @@ class StockRegression(unittest.TestCase):
             'data': {'products': [PRODUCT], 'movements': [], 'inventories': []},
         })
 
-    def exchange(self, path, body=None, cookie=None):
+    def exchange(self, path, body=None, cookie=None, extra_headers=()):
         payload = b'' if body is None else json.dumps(body).encode()
         method = 'GET' if body is None else 'POST'
         headers = [f'{method} {path} HTTP/1.0', 'Host: localhost']
+        headers.extend(extra_headers)
         if body is not None:
             headers.extend(['Content-Type: application/json', f'Content-Length: {len(payload)}'])
         if cookie:
@@ -111,6 +112,24 @@ class StockRegression(unittest.TestCase):
     def change(self, cookie, revision, operation, expected=200):
         return self.checked_request('/api/stock', {'revision': revision, 'operation': operation},
                                     cookie, expected)
+
+    def test_profile_is_private_and_cannot_change_role(self):
+        self.checked_request('/api/profile', expected=401)
+        profile = self.checked_request('/api/profile', cookie=self.manager)
+        self.assertEqual(profile['displayName'], '')
+        self.assertEqual(profile['role'], 'gestor')
+        fields = {'displayName': '  Maria  ', 'email': 'maria@example.test'}
+        updated = self.checked_request('/api/profile', fields, cookie=self.manager)
+        self.assertEqual(updated['displayName'], 'Maria')
+        operator = self.login('operador-teste')
+        separate = self.checked_request('/api/profile', cookie=operator)
+        self.assertEqual(separate['role'], 'operador')
+        self.assertEqual(separate['email'], '')
+        self.checked_request('/api/profile', {**fields, 'name': 'gestor-teste'}, cookie=operator, expected=400)
+        self.assertEqual(self.checked_request('/api/profile', cookie=self.manager), updated)
+        self.checked_request('/api/profile', {**fields, 'role': 'operador'}, cookie=self.manager, expected=400)
+        self.checked_request('/api/profile', {**fields, 'email': 'inválido'}, cookie=self.manager, expected=400)
+        self.assertEqual(self.checked_request('/api/profile', cookie=self.manager), updated)
 
     def saved_stock(self):
         result = self.checked_request('/api/stock', cookie=self.manager)
@@ -197,11 +216,16 @@ class StockRegression(unittest.TestCase):
             self.assertEqual((status, headers.get('Location')), (303, destination))
 
         redirected('/', '/login')
+        self.assertEqual(self.checked_request('/api/health'), {'status': 'online'})
+        redirected('/login/', '/login')
+        redirected('/cadastro/', '/cadastro')
         redirected('/estoque', '/login')
         redirected('/backups', '/login')
+        self.assertEqual(self.exchange('/login')[0], 200)
         self.assertEqual(self.exchange('/cadastro')[0], 200)
         self.checked_request('/api/login', {'name': 'gestor-teste', 'password': 'errada'}, expected=401)
         redirected('/login', '/estoque', self.manager)
+        redirected('/cadastro', '/estoque', self.manager)
         self.assertEqual(self.exchange('/backups', cookie=self.manager)[0], 200)
         operator = self.login('operador-teste')
         redirected('/backups', '/estoque', operator)
@@ -214,46 +238,109 @@ class StockRegression(unittest.TestCase):
         redirected('/backups', '/login', self.manager)
         self.checked_request('/api/stock', cookie=self.manager, expected=401)
 
-    def test_cadastro_com_convite_e_perfil_operador(self):
+    def test_cadastro_aberto_e_login_por_nome_ou_gmail(self):
         name = 'nova-operadora'
-        operator = self.login('operador-teste')
-        self.checked_request('/api/invitations', {'name': name}, operator, expected=403)
-        self.checked_request('/api/invitations', {'name': name}, expected=401)
-        invite = self.checked_request('/api/invitations', {'name': name}, self.manager)
-        fields = {'name': name, 'code': invite['code'], 'password': PASSWORD,
-                  'confirmation': PASSWORD, 'role': 'gestor'}
-        self.checked_request('/api/register', dict(fields, confirmation='outra'), expected=400)
-        self.checked_request('/api/register', dict(fields, name='outra-pessoa'), expected=403)
+        email = 'nova.operadora@gmail.com'
+        fields = {'name': name, 'email': email.upper(), 'password': PASSWORD}
+        self.checked_request('/api/register', {**fields, 'role': 'gestor'}, expected=400)
         self.checked_request('/api/register', fields)
-        self.checked_request('/api/register', fields, expected=403)
-        self.checked_request('/api/invitations', {'name': name}, self.manager, expected=409)
-        cookie = self.login(name)
-        stock = self.checked_request('/api/stock', cookie=cookie)
-        self.assertEqual(stock['user'], {'name': name, 'role': 'operador'})
-        self.checked_request('/api/backups', cookie=cookie, expected=403)
+        self.checked_request('/api/register', fields, expected=409)
+        self.checked_request('/api/register', {**fields, 'name': 'outra-pessoa', 'email': email}, expected=409)
+        self.checked_request('/api/invitations', {'name': name}, self.manager, expected=404)
+        pending = self.login(name)
+        self.checked_request('/api/access/request', {}, pending)
+        requests = self.checked_request('/api/users', cookie=self.manager)
+        code = next(user['requestCode'] for user in requests if user['name'] == name)
+        self.checked_request('/api/access/approve', {'name': name, 'code': code}, self.manager)
+        for identifier in (name, email.upper()):
+            cookie = self.login(identifier)
+            stock = self.checked_request('/api/stock', cookie=cookie)
+            self.assertEqual(stock['user'], {'name': name, 'role': 'operador'})
+            self.checked_request('/api/backups', cookie=cookie, expected=403)
+        profile = self.checked_request('/api/profile', cookie=cookie)
+        self.assertEqual(profile['email'], email)
+        self.checked_request('/api/profile', {'displayName': name, 'email': 'contato@example.test'}, cookie)
+        self.checked_request('/api/users/state', {'name': name, 'active': False}, self.manager)
+        self.checked_request('/api/login', {'name': email, 'password': PASSWORD}, expected=401)
 
-    def test_convite_substituido_e_expirado(self):
-        name = 'novo-operador'
-        old = self.checked_request('/api/invitations', {'name': name}, self.manager)
-        new = self.checked_request('/api/invitations', {'name': name}, self.manager)
-        data = {'name': name, 'password': PASSWORD, 'confirmation': PASSWORD}
-        self.checked_request('/api/register', dict(data, code=old['code']), expected=403)
-        with closing(database(self.server.db_path)) as conn, conn:
-            conn.execute('UPDATE invitations SET expires = 0 WHERE name = ?', (name,))
-        self.checked_request('/api/register', dict(data, code=new['code']), expected=403)
-        self.checked_request('/api/login', {'name': name, 'password': PASSWORD}, expected=401)
+    def test_cadastro_exige_gmail_valido(self):
+        fields = {'name': 'novo-operador', 'password': PASSWORD, 'email': 'operador@gmail.com'}
+        for email in ('operador@example.com', 'operador@gmail.com.example', 'operador..teste@gmail.com'):
+            with self.subTest(email=email):
+                self.checked_request('/api/register', {**fields, 'email': email}, expected=400)
+        self.checked_request('/api/register', {**fields, 'code': 'convite-antigo'}, expected=400)
 
-    def test_senha_curta_e_longa_no_cadastro_e_login(self):
-        for name, password in [('senha-curta', 'x'), ('senha-longa', 'á' * 300)]:
+    def test_politica_de_senha_no_cadastro_e_login(self):
+        fields = {'name': 'invalida', 'email': 'senha.invalida@gmail.com'}
+        for invalid in ('', 'x' * 11, 'x' * 1025):
+            self.checked_request('/api/register', dict(fields, password=invalid), expected=400)
+        for name, password in [('minima', 'x' * 12), ('longa', 'á' * 300)]:
             with self.subTest(name=name):
-                invite = self.checked_request('/api/invitations', {'name': name}, self.manager)
-                fields = {'name': name, 'code': invite['code']}
-                self.checked_request('/api/register', dict(fields, password='', confirmation=''),
-                                     expected=400)
-                self.checked_request('/api/register', dict(fields, password=password, confirmation=password))
+                fields = {'name': name, 'email': f'senha.{name}@gmail.com'}
+                self.checked_request('/api/register', dict(fields, password=password))
                 status, user, _ = self.request('/api/login', {'name': name, 'password': password})
                 self.assertEqual(status, 200, user)
                 self.assertEqual(user, {'name': name, 'role': 'operador'})
+
+    def test_cabecalhos_e_origem_das_requisicoes(self):
+        for scheme, transport_header in [('http', None), ('https', 'max-age=31536000')]:
+            self.server.scheme = scheme
+            for path in ('/', '/login', '/api/health', '/api/stock'):
+                status, _, headers = self.exchange(path)
+                self.assertIn(status, (200, 303, 401))
+                self.assertEqual(headers['Cache-Control'], 'no-store')
+                self.assertEqual(headers['X-Frame-Options'], 'DENY')
+                self.assertEqual(headers['Referrer-Policy'], 'no-referrer')
+                self.assertEqual(headers['X-Content-Type-Options'], 'nosniff')
+                self.assertIn("frame-ancestors 'none'", headers['Content-Security-Policy'])
+                self.assertEqual(headers['Strict-Transport-Security'], transport_header)
+
+        self.server.scheme = 'http'
+        for header in ('Origin: https://example.test', 'Sec-Fetch-Site: cross-site'):
+            status, _, _ = self.exchange('/api/logout', {}, self.manager, (header,))
+            self.assertEqual(status, 403)
+        self.checked_request('/api/users', cookie=self.manager)
+
+        self.server.scheme = 'https'
+        status, _, headers = self.exchange('/api/login', {'name': 'gestor-teste', 'password': PASSWORD})
+        self.assertEqual(status, 200)
+        for flag in ('HttpOnly', 'SameSite=Strict', 'Secure'):
+            self.assertIn(flag, headers['Set-Cookie'])
+
+    def test_acesso_de_novo_operador_depende_de_aprovacao_do_gestor(self):
+        name = 'operador-pendente'
+        self.checked_request('/api/register', {'name': name, 'email': 'pendente.stocklab@gmail.com',
+                                               'password': PASSWORD})
+        operator = self.login(name)
+        access = '/api/access'
+        self.assertEqual(self.checked_request(access, cookie=operator),
+                         {'name': name, 'approved': False, 'requested': False})
+        self.assertEqual(self.exchange('/estoque', cookie=operator)[2].get('Location'), '/login')
+        self.assertEqual(self.exchange('/cadastro', cookie=operator)[2].get('Location'), '/login')
+        self.assertEqual(self.exchange('/login', cookie=operator)[0], 200)
+        self.checked_request('/api/stock', cookie=operator, expected=403)
+        self.checked_request('/api/profile', cookie=operator, expected=403)
+        self.checked_request(f'{access}/request', {}, operator)
+        self.checked_request(f'{access}/request', {}, operator)
+        self.assertEqual(self.checked_request(access, cookie=operator),
+                         {'name': name, 'approved': False, 'requested': True})
+        account = next(user for user in self.checked_request('/api/users', cookie=self.manager)
+                       if user['name'] == name)
+        code = account['requestCode']
+        self.assertRegex(code, r'^[A-F0-9]{8}$')
+        self.checked_request(f'{access}/approve', {'name': name, 'code': code}, operator, expected=403)
+        self.checked_request(f'{access}/approve', {'name': 'outro', 'code': code}, self.manager, expected=409)
+        self.checked_request(f'{access}/approve', {'name': name, 'code': code}, self.manager)
+        self.checked_request(f'{access}/approve', {'name': name, 'code': code}, self.manager, expected=409)
+        self.assertEqual(self.checked_request(access, cookie=operator),
+                         {'name': name, 'approved': True, 'requested': False})
+        stock = self.checked_request('/api/stock', cookie=operator)
+        self.assertEqual(stock['user']['role'], 'operador')
+        self.checked_request('/api/backups', cookie=operator, expected=403)
+        audit = self.checked_request('/api/audit', cookie=self.manager)
+        self.assertEqual([event['action'] for event in audit['events'][:3]],
+                         ['account.access_approved', 'account.access_requested', 'account.register'])
+        self.assertNotIn(code, json.dumps(audit))
 
     def test_gestao_de_operadores_revoga_sessoes_e_preserva_a_conta(self):
         name = 'operador-teste'
@@ -301,9 +388,8 @@ class StockRegression(unittest.TestCase):
         self.assertEqual(self.saved_stock()['data'], self.initial['data'])
 
         name = 'auditoria-operador'
-        invite = self.checked_request('/api/invitations', {'name': name}, self.manager)
-        self.checked_request('/api/register', {'name': name, 'code': invite['code'],
-                             'password': PASSWORD, 'confirmation': PASSWORD})
+        email = 'auditoria.operador@gmail.com'
+        self.checked_request('/api/register', {'name': name, 'email': email, 'password': PASSWORD})
         state = {'name': name, 'active': False}
         self.checked_request('/api/users/state', state, self.manager)
         self.checked_request('/api/users/state', state, self.manager)
@@ -312,7 +398,6 @@ class StockRegression(unittest.TestCase):
         expected = [
             ('account.state', 'gestor-teste', name, {'active': False}),
             ('account.register', name, name, {'role': 'operador'}),
-            ('account.invite', 'gestor-teste', name, {}),
             ('backup.restore', 'gestor-teste', str(backup['id']), {}),
             ('product.state', 'gestor-teste', '1', {'before': True, 'after': False}),
             ('product.price', 'gestor-teste', '1', {'before': 10.50, 'after': 24.75}),
@@ -322,7 +407,7 @@ class StockRegression(unittest.TestCase):
                           for event in audit['events']], expected)
         self.assertTrue(all(event['occurred_at'].endswith('+00:00') for event in audit['events']))
         self.assertNotIn(PASSWORD, json.dumps(audit))
-        self.assertNotIn(invite['code'], json.dumps(audit))
+        self.assertNotIn(email, json.dumps(audit))
 
     def test_auditoria_pagina_sem_duplicar_registros(self):
         with closing(database(self.server.db_path)) as conn, conn:

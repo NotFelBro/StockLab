@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from threading import Event
 from unittest.mock import patch
 
-from server import BACKUP_SECONDS, backup_loop, database, initialize, stock_payload
+from server import BACKUP_SECONDS, backup_loop, database, initialize, save_stock
 
 
 class DailyBackup(unittest.TestCase):
@@ -20,8 +20,7 @@ class DailyBackup(unittest.TestCase):
             path = directory / 'estoque.sqlite3'
             with closing(database(path)) as conn, conn:
                 initialize(conn)
-                conn.execute('INSERT INTO stock VALUES (1, 1, ?)',
-                             (stock_payload({'products': [], 'movements': [], 'inventories': []}),))
+                save_stock(conn, 1, {'products': [], 'movements': [], 'inventories': []})
 
             def run_tick(at):
                 stop = Event()
