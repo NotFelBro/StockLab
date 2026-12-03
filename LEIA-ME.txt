@@ -4,7 +4,7 @@ DOCUMENTAÇÃO DO PROJETO
 
   docs/manual-do-usuario.md  Guia de operação para gestores e operadores
   changelogs.md                Changelog, decisões e evidências
-  docs/documentacao-final.md Visão do produto, identidade visual e arquitetura
+  README.md Visão do produto, identidade visual e arquitetura
 
 1) Extraia todo o arquivo ZIP para uma pasta no computador.
 2) Abra o arquivo index.html no navegador Google Chrome ou Microsoft Edge.

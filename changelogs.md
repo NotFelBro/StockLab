@@ -2,7 +2,7 @@
 
 Este histórico acompanha a evolução da demonstração 1.4 até o StockLab 1.5. As seções preservam o diagnóstico, as propostas de cada etapa, as decisões que mudaram durante o projeto e os resultados registrados na época. Para conhecer o produto atual ou aprender a operá-lo, consulte os documentos abaixo.
 
-[Manual do usuário](docs/manual-do-usuario.md) · [Documentação final do projeto](docs/documentacao-final.md)
+[Manual do usuário](docs/manual-do-usuario.md) · [Documentação final do projeto](README.md)
 
 ## Resumo da evolução
 

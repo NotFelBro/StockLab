@@ -69,4 +69,4 @@ No modo compartilhado, clique no avatar circular no canto superior direito. Em *
 | Estoque local parece vazio ou diferente | Confira o endereço e o perfil do navegador usados anteriormente. Se necessário, restaure uma cópia JSON. |
 | Cópia inválida | Selecione outra cópia JSON do StockLab. O sistema verifica o formato e a integridade antes da restauração. |
 
-[Documentação final do projeto](documentacao-final.md) · [Changelog e evidências](../changelogs.md)
+[Documentação final do projeto](../README.md) · [Changelog e evidências](../changelogs.md)
