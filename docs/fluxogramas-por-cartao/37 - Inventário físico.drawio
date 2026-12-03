@@ -1,0 +1,73 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" compressed="false"><diagram id="d07" name="D7 · Inventário e conciliação">
+    <mxGraphModel grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1020" pageHeight="883" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="page-title" value="D7 · Inventário e conciliação" style="text;html=0;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=25;fontStyle=1;fontColor=#17223b;" parent="1" vertex="1">
+          <mxGeometry x="35" y="18" width="950" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="page-summary" value="No modo compartilhado, apenas o gestor confirma inventário. Na demonstração local, o responsável é informado no formulário." style="text;html=0;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontColor=#546176;" parent="1" vertex="1">
+          <mxGeometry x="35" y="64" width="950" height="49" as="geometry" />
+        </mxCell>
+        <mxCell id="page-source" value="Código de referência · app.js: reviewInventory, showInventoryDifference · server.py: apply_change" style="text;html=0;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=12;fontColor=#546176;" parent="1" vertex="1">
+          <mxGeometry x="35" y="823" width="950" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="start" value="Selecionar produto ativo e preencher contagem e motivo" style="rounded=1;arcSize=45;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#eae7ff;strokeColor=#6459db;fontColor=#302675;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="357" y="128" width="306" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="check" value="Campos válidos e permissão de inventário?" style="rhombus;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#eaf1ff;strokeColor=#5773a4;fontColor=#17223b;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="357" y="243" width="306" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="reject" value="Informar erro e manter formulário" style="rounded=1;arcSize=14;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#fff0ee;strokeColor=#bb514b;fontColor=#802c28;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="35" y="243" width="268" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="confirm" value="Confirmou a revisão da diferença?" style="rhombus;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#eaf1ff;strokeColor=#5773a4;fontColor=#17223b;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="357" y="358" width="306" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="cancel" value="Voltar ao formulário sem gravar" style="rounded=1;arcSize=14;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#78879d;fontColor=#17223b;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="35" y="358" width="268" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="difference" value="Existe diferença de saldo?" style="rhombus;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#eaf1ff;strokeColor=#5773a4;fontColor=#17223b;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="357" y="473" width="306" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="count" value="Registrar contagem com diferença zero" style="rounded=1;arcSize=14;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#78879d;fontColor=#17223b;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="35" y="588" width="268" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="adjust" value="Gravar contagem, novo saldo e movimento de ajuste juntos" style="rounded=1;arcSize=14;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#78879d;fontColor=#17223b;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="717" y="588" width="268" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="done" value="Disponibilizar contagem no histórico depois de D3" style="rounded=1;arcSize=45;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#eaf9f1;strokeColor=#448367;fontColor=#174e3b;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="357" y="703" width="306" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="edge0" value="" parent="1" edge="1" source="start" target="check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge1" value="Não" parent="1" edge="1" source="check" target="reject" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge2" value="Sim" parent="1" edge="1" source="check" target="confirm" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge3" value="Não" parent="1" edge="1" source="confirm" target="cancel" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge4" value="Sim" parent="1" edge="1" source="confirm" target="difference" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge5" value="Não" parent="1" edge="1" source="difference" target="count" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge6" value="Sim" parent="1" edge="1" source="difference" target="adjust" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge7" value="Sucesso" parent="1" edge="1" source="count" target="done" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge8" value="Sucesso" parent="1" edge="1" source="adjust" target="done" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  </mxfile>

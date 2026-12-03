@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>StockLab | Painel de estoque</title>
-  <link rel="stylesheet" href="styles.css?v=1.5-aprovacao">
-  <script defer src="app.js?v=1.5-aprovacao"></script>
+  <link rel="stylesheet" href="src/client/styles.css?v=1.5-aprovacao">
+  <script defer src="src/shared/stock-data.js"></script>
+  <script defer src="src/client/app.js?v=1.5-compartilhado-js"></script>
 </head>
 <body>
   <div class="layout" id="workspace">
@@ -20,9 +21,9 @@
         <button class="nav-link" data-tab="produtos"><span aria-hidden="true">▤</span> Produtos</button>
         <button class="nav-link" data-tab="movimentacoes"><span aria-hidden="true">⇅</span> Movimentações</button>
         <button class="nav-link" data-tab="reposicao"><span aria-hidden="true">↥</span> Reposição</button>
-        <button class="nav-link hidden" id="backup-tab" data-tab="backups"><span aria-hidden="true">⇩</span> Backups</button>
-        <button class="nav-link hidden" id="users-tab" data-tab="usuarios"><span aria-hidden="true">◉</span> Usuários</button>
-        <button class="nav-link hidden" id="audit-tab" data-tab="auditoria"><span aria-hidden="true">◷</span> Auditoria</button>
+        <button class="nav-link" id="backup-tab" data-tab="backups"><span aria-hidden="true">⇩</span> Backups</button>
+        <button class="nav-link hidden" id="users-tab" data-tab="usuarios" type="button"><span aria-hidden="true">◉</span> Usuários</button>
+        <button class="nav-link hidden" id="audit-tab" data-tab="auditoria" type="button"><span aria-hidden="true">◷</span> Auditoria</button>
         <button class="nav-link" data-tab="sobre"><span aria-hidden="true">ⓘ</span> Sobre o sistema</button>
       </nav>
       <div class="sidebar-bottom"><div class="mini-pulse"></div><div><strong id="environment-label">Ambiente local</strong><small id="environment-detail">Dados neste navegador</small></div></div>
@@ -32,20 +33,20 @@
         <div class="breadcrumbs">Workspace <span>/</span> <strong id="crumb">Visão geral</strong></div>
         <div class="top-right">
           <label class="theme-control">Tema <select data-theme-select><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
-          <a class="button ghost compact local-login-link" href="http://127.0.0.1:8000/login">Entrar no modo compartilhado</a>
-          <button type="button" class="button ghost compact hidden" id="logout-btn">Sair</button>
+          <a class="button ghost compact" id="stock-mode-link" href="http://127.0.0.1:8000/login">Modo compartilhado</a>
+          <button class="button ghost compact hidden" id="stock-logout" type="button">Sair</button>
           <span class="pill demo" id="account-label">● Demonstração</span>
           <span class="avatar" id="demo-avatar" aria-hidden="true">SL</span>
-          <button type="button" class="button ghost compact hidden" id="profile-open">
-            <span class="avatar" id="account-avatar" aria-hidden="true"></span> Meu perfil
+          <button class="profile-trigger hidden" id="profile-open" type="button" aria-label="Meu perfil" title="Meu perfil">
+            <span id="profile-trigger-avatar" class="profile-avatar" aria-hidden="true"></span>
           </button>
         </div>
       </header>
       <main class="main">
         <div class="wallpaper wallpaper--workspace" aria-hidden="true"></div>
         <section class="hero"><div><div class="eyebrow">SISTEMA DE GESTÃO · VERSÃO 1.5</div><h1 id="page-title" tabindex="-1">Visão geral do estoque</h1><p id="page-description">Acompanhe os produtos, o saldo registrado e as últimas movimentações.</p></div><div class="hero-actions"><button class="button ghost" id="reset-btn" title="Voltar aos dados iniciais">↻ Restaurar dados</button><button class="button primary" id="add-btn">+ Novo produto</button><button class="button primary hidden" id="move-btn">+ Registrar movimentação</button></div></section>
-        <p id="connection-status" class="note hidden" role="status"></p>
         <p id="local-recovery" class="form-error hidden" role="alert">Os dados locais estão inválidos. Use Restaurar dados para preservar uma cópia e reiniciar a demonstração.</p>
+        <p id="shared-status" class="form-hint hidden" role="status"></p>
         <div id="toast" class="toast" role="status" aria-live="polite"></div>
         <section class="tab-content" id="tab-inicio">
           <div class="stat-grid">
@@ -56,9 +57,23 @@
           </div>
           <div class="two-cols"><div class="panel"><div class="panel-head"><div><h2>Estoque em atenção</h2><p>Produtos que podem exigir reposição.</p></div><button type="button" class="text-button" data-open-tab="reposicao">Ver relatório →</button></div><div id="low-stock-list" class="low-list"></div></div>
           <div class="panel"><div class="panel-head"><div><h2>Últimas movimentações</h2><p>Atividades recentes registradas.</p></div><button class="text-button" data-open-tab="movimentacoes">Ver todas →</button></div><div id="recent-movements" class="movement-list"></div></div></div>
+          <section class="panel stock-chart" aria-labelledby="stock-chart-title">
+            <div class="panel-head"><h2 id="stock-chart-title">Indicadores do estoque</h2></div>
+            <div class="stock-chart-body">
+              <canvas id="stock-chart" width="480" height="480" aria-hidden="true"></canvas>
+              <div class="stock-chart-summary">
+                <dl class="stock-chart-legend">
+                  <div class="stock-chart-products"><dt>Produtos cadastrados</dt><dd id="chart-products"></dd><dd class="stock-chart-ratio" id="chart-products-ratio"></dd></div>
+                  <div class="stock-chart-units"><dt>Unidades em estoque</dt><dd id="chart-units"></dd><dd class="stock-chart-ratio" id="chart-units-ratio"></dd></div>
+                  <div class="stock-chart-alerts"><dt>Produtos com alerta</dt><dd id="chart-alerts"></dd><dd class="stock-chart-ratio" id="chart-alerts-ratio"></dd></div>
+                </dl>
+                <button class="button ghost compact" id="stock-chart-more" type="button" aria-haspopup="dialog">Mais detalhes</button>
+              </div>
+            </div>
+          </section>
         </section>
         <section class="tab-content hidden" id="tab-produtos">
-          <div class="panel"><div class="panel-head spaced"><div><h2 id="catalog-heading">Catálogo de produtos</h2><p>Gerencie os itens disponíveis.</p></div><div class="hero-actions"><button class="button ghost compact" id="inventory-btn">Conferir inventário</button><button type="button" class="button ghost compact" id="export-local-stock">Exportar estoque para migração</button><button class="button ghost compact" id="export-btn">⇩ Exportar CSV</button></div></div>
+          <div class="panel"><div class="panel-head spaced"><div><h2 id="catalog-heading">Catálogo de produtos</h2><p>Gerencie os itens disponíveis.</p></div><div class="hero-actions"><button class="button ghost compact" id="inventory-btn">Conferir inventário</button><button type="button" class="button ghost compact" id="export-local-stock">Baixar backup do estoque</button><button class="button ghost compact" id="export-btn">⇩ Exportar CSV</button></div></div>
           <p id="deletion-policy" class="form-hint filter-message">Para retirar um produto de circulação, abra Editar e selecione Inativo. O saldo e o histórico são preservados.</p>
           <div class="filters"><label class="searchbox"><span>⌕</span><input id="search-input" type="search" placeholder="Buscar produto ou código" aria-label="Buscar produto ou código"></label><select id="category-filter" aria-label="Filtrar categoria"><option value="">Todas as categorias</option><option value="Informática">Informática</option><option value="Escritório">Escritório</option><option value="Acessórios">Acessórios</option></select><select id="product-state-filter" aria-label="Filtrar estado"><option value="">Todos os estados</option><option value="active">Ativos</option><option value="inactive">Inativos</option></select><label class="filter-check"><input type="checkbox" id="replenishment-filter"> Precisam de reposição</label></div>
           <div class="catalog-view">
@@ -123,11 +138,8 @@
         </section>
         <section class="tab-content hidden" id="tab-backups"><div class="panel info-panel">
           <h2>Cópias de segurança</h2>
-          <p id="backup-last" role="status"></p>
           <div class="backup-actions">
             <button type="button" class="button primary" id="backup-create">Criar backup agora</button>
-            <label>Backup<select id="backup-list"></select></label>
-            <button type="button" class="button ghost" id="backup-preview">Revisar cópia</button>
             <label>Abrir backup ou estoque local<input id="backup-file" type="file" accept=".json,application/json"></label>
           </div>
           <p id="backup-error" class="form-error" role="alert"></p>
@@ -154,7 +166,7 @@
             <p id="users-error" class="filter-message form-error" role="alert"></p>
             <div class="table-wrap users-table-wrap" tabindex="0" role="region" aria-labelledby="users-heading">
               <table role="table">
-                <thead><tr><th scope="col">Usuário</th><th scope="col">Perfil</th><th scope="col">Estado</th><th scope="col">Ações</th></tr></thead>
+                <thead><tr><th scope="col">Usuário</th><th scope="col">Estado</th><th scope="col">Ações</th></tr></thead>
                 <tbody id="users-table" role="rowgroup"></tbody>
               </table>
             </div>
@@ -179,129 +191,52 @@
             </div>
           </div>
         </section>
-        <section class="tab-content hidden" id="tab-sobre"><div class="panel about-panel"><div class="panel-head"><div><h2>Sobre o StockLab</h2><p>Informações sobre a aplicação e seus ambientes de uso.</p></div></div><div class="info-panel about-content"><h3>Uma solução simples para pequenos estoques</h3><p>O StockLab é um sistema fictício de controle de produtos para um comércio de bairro. Esta versão foi disponibilizada à equipe que assumirá a continuidade do projeto.</p><div class="info-grid"><div><b>Versão</b><span>1.5 (demonstração)</span></div><div><b>Armazenamento</b><span id="storage-label">Local neste navegador</span></div><div><b>Público</b><span>Operadores e gestores</span></div><div><b>Manutenção</b><span>Nova equipe de projeto</span></div></div><h3>Solicitação da empresa</h3><p>A empresa deseja melhorar a confiabilidade das informações, reduzir dificuldades operacionais e planejar a próxima versão. A equipe precisa conhecer o produto antes de propor alterações.</p><div class="note">Esta aplicação é um cenário de aprendizagem. Os dados ficam no navegador no modo local ou no servidor StockLab no modo compartilhado.</div></div></div></section>
+        <section class="tab-content hidden" id="tab-sobre"><div class="panel about-panel"><div class="panel-head"><div><h2>Sobre o StockLab</h2><p>Informações sobre a aplicação e seus ambientes de uso.</p></div></div><div class="info-panel about-content"><h3>Uma solução simples para pequenos estoques</h3><p>O StockLab é um sistema fictício de controle de produtos para um comércio de bairro. Esta versão foi disponibilizada à equipe que assumirá a continuidade do projeto.</p><div class="info-grid"><div><b>Versão</b><span>1.5 (demonstração)</span></div><div><b>Armazenamento</b><span id="storage-label">Local neste navegador</span></div><div><b>Público</b><span>Operadores e gestores</span></div><div><b>Manutenção</b><span>Nova equipe de projeto</span></div></div><h3>Solicitação da empresa</h3><p>A empresa deseja melhorar a confiabilidade das informações, reduzir dificuldades operacionais e planejar a próxima versão. A equipe precisa conhecer o produto antes de propor alterações.</p><div class="note">Esta aplicação é um cenário de aprendizagem. Os dados ficam no armazenamento local deste navegador.</div></div></div></section>
         <footer>StockLab © 2026 · Software fictício para atividade educacional</footer>
       </main>
     </div>
   </div>
-  <section class="login-screen hidden" id="login-screen">
-    <div class="login-wallpaper">
-      <div class="wallpaper wallpaper--login" aria-hidden="true"></div>
-      <div class="brand"><span class="brand-icon" aria-hidden="true">S.</span><strong>StockLab</strong></div>
-      <div class="login-wallpaper-copy">
-        <p class="login-overline">Gestão simplificada de estoque</p>
-        <p class="login-slogan">Seu estoque.<br> Sob controle.</p>
-        <p class="login-description">Gerencie produtos, acompanhe movimentações e mantenha suas informações organizadas.</p>
-        <p class="login-description login-description--mobile">Gestão simplificada de estoque</p>
-        <div class="login-summary">
-          <h2 class="login-overline">Conexão com o StockLab</h2>
-          <p id="login-server-status" role="status" data-state="checking">Verificando conexão…</p>
-        </div>
-      </div>
-      <div class="login-version">StockLab © 2026 · Versão 1.5</div>
-    </div>
-    <main class="auth-content">
-      <form id="login-form" class="login-card">
-        <div class="auth-intro">
-          <p class="eyebrow">Acesso ao sistema</p>
-          <h1>Bem-vindo!</h1>
-          <p>Entre com suas credenciais.</p>
-        </div>
-        <div class="auth-fields">
-          <label>Gmail ou usuário<input id="login-name" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Seu Gmail ou usuário" required maxlength="254"></label>
-          <div class="auth-password">
-            <label for="login-password">Senha</label>
-            <div class="password-input">
-              <input id="login-password" type="password" autocomplete="current-password" placeholder="Sua senha" required>
-              <button type="button" class="text-button" data-password-toggle aria-controls="login-password" aria-label="Mostrar senha">Mostrar</button>
-            </div>
-          </div>
-        </div>
-        <p id="login-status" class="form-hint" role="status"></p>
-        <p id="login-error" class="form-error" role="alert"></p>
-        <button type="submit" class="button primary">Entrar</button>
-        <p class="form-hint auth-note">Use sua conta StockLab para acessar o estoque.</p>
-        <div class="auth-actions">
-          <a class="auth-link" href="/cadastro">Criar conta</a>
-          <label class="theme-control">Tema <select data-theme-select><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
-        </div>
-      </form>
-      <section class="panel access-card hidden" id="access-card" aria-labelledby="access-title">
-        <p class="eyebrow">Estoque compartilhado</p>
-        <h2 id="access-title" tabindex="-1">Solicitar acesso ao estoque</h2>
-        <p id="access-status" class="form-hint" role="status"></p>
-        <p id="access-error" class="form-error" role="alert"></p>
-        <div class="access-actions">
-          <button type="button" class="button primary" id="access-request">Solicitar código</button>
-          <button type="button" class="button ghost" id="access-logout">Sair</button>
-        </div>
-      </section>
-      <form id="register-form" class="login-card hidden">
-        <div class="auth-intro">
-          <p class="eyebrow">Cadastro</p>
-          <h1>Criar conta</h1>
-          <p>Preencha seus dados para criar uma conta de operador.</p>
-        </div>
-        <div class="auth-fields">
-          <label>Usuário<input id="register-name" autocomplete="username" placeholder="Seu nome de usuário" required maxlength="80"></label>
-          <label>Gmail<input id="register-email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="voce@gmail.com" required maxlength="254"></label>
-          <label>Senha<input id="register-password" type="password" autocomplete="new-password" required minlength="12" maxlength="1024" aria-describedby="register-password-hint"><small id="register-password-hint">Use pelo menos 12 caracteres.</small></label>
-        </div>
-        <p id="register-error" class="form-error" role="alert"></p>
-        <button type="submit" class="button primary">Criar conta</button>
-        <div class="auth-actions">
-          <a class="auth-link" href="/login">Já possui conta? Voltar ao login</a>
-          <label class="theme-control">Tema <select data-theme-select><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
-        </div>
-      </form>
-      <div class="auth-version">StockLab © 2026 · Versão 1.5</div>
-    </main>
-  </section>
-  <dialog id="profile-dialog" class="dialog" aria-labelledby="profile-title">
-    <form id="profile-form" class="dialog-inner">
-      <div class="dialog-top">
-        <div>
-          <h2 id="profile-title">Meu perfil</h2>
-          <p class="form-hint"><span id="profile-account"></span> <span class="pill demo" id="profile-role"></span></p>
-        </div>
-        <button type="button" class="close-btn" data-close="profile-dialog" aria-label="Fechar">✕</button>
-      </div>
-      <fieldset class="form-grid" id="profile-fields" disabled>
-        <legend class="form-hint">Dados pessoais</legend>
-        <label class="full">Nome de exibição<input id="profile-name" autocomplete="name" maxlength="80"></label>
-        <label class="full">E-mail de contato<input id="profile-email" type="email" autocomplete="email" maxlength="254" aria-describedby="profile-email-hint"><span class="form-hint" id="profile-email-hint">Este campo não altera o Gmail usado no login.</span></label>
-      </fieldset>
-      <p id="profile-status" class="form-hint" role="status"></p>
-      <p id="profile-error" class="form-error" role="alert"></p>
-      <div class="dialog-actions">
-        <button type="button" class="button ghost" data-close="profile-dialog">Fechar</button>
-        <button type="submit" class="button primary" id="profile-save" disabled>Salvar dados</button>
-      </div>
-    </form>
-  </dialog>
   <dialog id="inventory-dialog" class="dialog" aria-labelledby="inventory-title">
     <form class="dialog-inner" id="inventory-form">
       <h2 id="inventory-title">Conferir inventário</h2>
       <div class="form-grid inventory-fields">
         <label class="full">Produto<select id="inventory-product" required></select></label>
         <label>Contagem física<input id="inventory-count" aria-describedby="inventory-comparison" type="number" step="1" min="0" required></label>
-        <label id="inventory-responsible-field">Responsável<input id="inventory-responsible" maxlength="80"></label>
+        <label id="inventory-responsible-field">Responsável<input id="inventory-responsible" maxlength="80" required></label>
         <label class="full">Motivo<input id="inventory-reason" maxlength="80" required></label>
       </div>
       <p id="inventory-comparison" class="confirmation-message" aria-live="polite"></p>
       <p id="inventory-error" class="form-error" role="alert"></p>
-      <button type="button" class="button ghost compact refresh-draft hidden">Atualizar dados e revisar</button>
+
       <div class="dialog-actions">
         <button type="button" class="button ghost" data-close="inventory-dialog">Cancelar</button>
         <button type="submit" class="button primary">Revisar contagem</button>
       </div>
     </form>
   </dialog>
+  <dialog id="stock-chart-dialog" class="dialog" aria-labelledby="stock-chart-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-top">
+        <h2 id="stock-chart-dialog-title">Detalhes do estoque</h2>
+        <button type="button" class="close-btn" data-close="stock-chart-dialog" aria-label="Fechar detalhes" autofocus>✕</button>
+      </div>
+      <div id="stock-chart-breakdown" class="stock-chart-breakdown"></div>
+      <div class="dialog-actions">
+        <button type="button" class="button ghost" data-close="stock-chart-dialog" data-open-tab="produtos">Ver catálogo</button>
+        <button type="button" class="button primary" data-close="stock-chart-dialog" data-open-tab="reposicao">Ver reposição</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="product-details-dialog" class="dialog" aria-labelledby="product-details-title">
     <div class="dialog-inner">
       <div class="dialog-top">
         <div><h2 id="product-details-title"></h2><p id="product-details-sku" class="item-sub"></p></div>
         <button type="button" class="close-btn" data-close="product-details-dialog" aria-label="Fechar detalhes" autofocus>✕</button>
+      </div>
+      <div id="product-details-image" class="product-image-preview" hidden>
+        <img alt="" referrerpolicy="no-referrer" hidden>
+        <span role="status"></span>
       </div>
       <dl id="product-details-fields" class="product-fields"></dl>
       <div class="product-details-actions">
@@ -319,17 +254,102 @@
       </section>
     </div>
   </dialog>
-  <dialog id="product-dialog" class="dialog" aria-labelledby="product-dialog-title"><form id="product-form" method="dialog" class="dialog-inner"><div class="dialog-top"><div><span class="label-overline">CATÁLOGO</span><h2 id="product-dialog-title">Novo produto</h2></div><button type="button" class="close-btn" data-close="product-dialog" aria-label="Fechar">✕</button></div><input type="hidden" id="product-id"><div class="form-grid"><label class="full">Nome do produto<input id="input-name" required maxlength="70" placeholder="Ex.: Mouse sem fio"></label><label>Código (SKU)<input id="input-sku" required maxlength="20" placeholder="Ex.: ACE-015" aria-describedby="sku-hint"><span id="sku-hint" class="form-hint">Use um código único, inclusive entre produtos inativos.</span></label><label>Categoria<select id="input-category"><option>Informática</option><option>Escritório</option><option>Acessórios</option></select></label><label>Preço unitário (R$)<input id="input-price" type="number" step="0.01" min="0" required></label><label>Estoque mínimo<input id="input-minimum" type="number" step="1" min="0" required></label><label>Quantidade<input id="input-stock" type="number" step="1" min="0" required></label><div id="product-state-field" class="full" hidden><label>Estado<select id="input-state" aria-describedby="product-state-hint"><option value="active">Ativo</option><option value="inactive">Inativo</option></select></label><span id="product-state-hint" class="form-hint">Produtos inativos ficam fora de movimentações, contagens e alertas de reposição.</span></div><div id="adjustment-reason-field" class="full" hidden><label>Motivo do ajuste<input id="input-adjustment-reason" maxlength="80" placeholder="Ex.: Contagem de inventário" disabled></label></div></div><p id="product-error" class="form-error" role="alert"></p>
-        <button type="button" class="button ghost compact refresh-draft hidden">Atualizar dados e revisar</button><div class="dialog-actions"><button type="button" class="button ghost" data-close="product-dialog">Cancelar</button><button type="submit" class="button primary">Salvar produto</button></div></form></dialog>
+  <dialog id="product-dialog" class="dialog" aria-labelledby="product-dialog-title">
+    <form id="product-form" method="dialog" class="dialog-inner">
+      <div class="dialog-top">
+        <div><span class="label-overline">CATÁLOGO</span><h2 id="product-dialog-title">Novo produto</h2></div>
+        <button type="button" class="close-btn" data-close="product-dialog" aria-label="Fechar">✕</button>
+      </div>
+      <input type="hidden" id="product-id">
+      <div class="form-grid">
+        <label class="full">Nome do produto<input id="input-name" required maxlength="70" placeholder="Ex.: Mouse sem fio"></label>
+        <label>Código (SKU)
+          <input id="input-sku" required maxlength="20" placeholder="Ex.: ACE-015" aria-describedby="sku-hint">
+          <span id="sku-hint" class="form-hint">Use um código único, inclusive entre produtos inativos.</span>
+        </label>
+        <label>Categoria
+          <select id="input-category"><option>Informática</option><option>Escritório</option><option>Acessórios</option></select>
+        </label>
+        <label>Preço unitário (R$)<input id="input-price" type="number" step="0.01" min="0" required></label>
+        <label>Estoque mínimo<input id="input-minimum" type="number" step="1" min="0" required></label>
+        <label>Quantidade<input id="input-stock" type="number" step="1" min="0" required></label>
+        <div id="product-state-field" class="full" hidden>
+          <label>Estado
+            <select id="input-state" aria-describedby="product-state-hint"><option value="active">Ativo</option><option value="inactive">Inativo</option></select>
+          </label>
+          <span id="product-state-hint" class="form-hint">Produtos inativos ficam fora de movimentações, contagens e alertas de reposição.</span>
+        </div>
+        <div id="adjustment-reason-field" class="full" hidden>
+          <label>Motivo do ajuste<input id="input-adjustment-reason" maxlength="80" placeholder="Ex.: Contagem de inventário" disabled></label>
+        </div>
+        <fieldset class="full product-specifications">
+          <legend>Imagem e medidas</legend>
+          <div class="product-specifications-grid">
+            <label class="full">Link da imagem
+              <input id="input-imageUrl" type="url" maxlength="2048" placeholder="https://exemplo.com/produto.webp" aria-describedby="product-image-hint">
+              <span id="product-image-hint" class="form-hint">Use um link direto HTTPS para uma imagem, como JPG, PNG ou WebP. Apague o link para remover a imagem.</span>
+            </label>
+            <div id="product-image-preview" class="full product-image-preview">
+              <img alt="Prévia da imagem do produto" referrerpolicy="no-referrer" hidden>
+              <span role="status"></span>
+            </div>
+            <label>Peso (kg)<input id="input-weightKg" type="number" min="0.001" max="1000000" step="any"></label>
+            <label>Comprimento (cm)<input id="input-lengthCm" type="number" min="0.001" max="1000000" step="any"></label>
+            <label>Largura (cm)<input id="input-widthCm" type="number" min="0.001" max="1000000" step="any"></label>
+            <label>Altura (cm)<input id="input-heightCm" type="number" min="0.001" max="1000000" step="any"></label>
+          </div>
+        </fieldset>
+      </div>
+      <p id="product-error" class="form-error" role="alert"></p>
+
+      <div class="dialog-actions">
+        <button type="button" class="button ghost" data-close="product-dialog">Cancelar</button>
+        <button type="submit" class="button primary">Salvar produto</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="movement-dialog" class="dialog" aria-labelledby="movement-dialog-title"><form id="movement-form" method="dialog" class="dialog-inner"><div class="dialog-top"><div><span class="label-overline">OPERAÇÃO</span><h2 id="movement-dialog-title">Nova movimentação</h2></div><button type="button" class="close-btn" data-close="movement-dialog" aria-label="Fechar">✕</button></div><div class="form-grid"><label class="full">Produto<select id="move-product" required></select></label><label>Tipo de operação<select id="move-type"><option value="entrada">Entrada</option><option value="saida">Saída</option></select></label><label>Quantidade<input id="move-quantity" type="number" min="1" step="1" required value="1" aria-describedby="move-balance move-quantity-error"><span id="move-balance" class="form-hint" aria-live="polite"></span><span id="move-quantity-error" class="form-error" role="alert"></span></label><label class="full">Observação<input id="move-note" maxlength="80" placeholder="Ex.: Reposição do fornecedor"></label></div><p id="movement-error" class="form-error" role="alert"></p>
-        <button type="button" class="button ghost compact refresh-draft hidden">Atualizar dados e revisar</button><div class="dialog-actions"><button type="button" class="button ghost" data-close="movement-dialog">Cancelar</button><button type="submit" class="button primary">Registrar movimentação</button></div></form></dialog>
+        <div class="dialog-actions"><button type="button" class="button ghost" data-close="movement-dialog">Cancelar</button><button type="submit" class="button primary">Registrar movimentação</button></div></form></dialog>
+  <dialog id="profile-dialog" class="dialog" aria-labelledby="profile-title">
+    <form id="profile-form" class="dialog-inner">
+      <div class="dialog-top">
+        <div>
+          <h2 id="profile-title">Meu perfil</h2>
+          <p class="form-hint"><span class="pill demo hidden" id="profile-role"></span></p>
+        </div>
+        <button type="button" class="close-btn" data-close="profile-dialog" aria-label="Fechar">✕</button>
+      </div>
+      <fieldset class="form-grid" id="profile-fields" disabled>
+        <legend class="form-hint">Dados pessoais</legend>
+        <div class="profile-photo-field full">
+          <span class="profile-avatar profile-avatar-large" id="profile-current-photo" aria-hidden="true"></span>
+          <canvas class="profile-avatar profile-avatar-large hidden" id="profile-photo-preview" width="256" height="256" aria-label="Prévia da foto"></canvas>
+          <div>
+            <label>Foto de perfil<input id="profile-photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+            <button class="text-button hidden" id="profile-remove-photo" type="button">Remover foto</button>
+          </div>
+        </div>
+        <label class="full">Nome de exibição<input id="profile-name" autocomplete="name" maxlength="80" aria-describedby="profile-name-hint"><span class="form-hint" id="profile-name-hint">Você também pode usar este nome para entrar com sua senha.</span></label>
+        <label class="full">Gmail<input id="profile-email" type="email" autocomplete="email" maxlength="254" aria-describedby="profile-email-hint"><span class="form-hint" id="profile-email-hint">Use um Gmail fictício para entrar com a mesma senha. O nome de usuário também funciona.</span></label>
+        <label>Senha atual<input id="profile-current-password" type="password" autocomplete="current-password" maxlength="128"></label>
+        <label>Nova senha<input id="profile-new-password" type="password" autocomplete="new-password" maxlength="128" aria-describedby="profile-password-hint"></label>
+        <p class="form-hint full profile-password-hint" id="profile-password-hint">Para sua segurança, escolha uma senha forte e exclusiva.</p>
+      </fieldset>
+      <p id="profile-status" class="form-hint" role="status"></p>
+      <p id="profile-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button ghost" data-close="profile-dialog">Fechar</button>
+        <button type="submit" class="button primary" id="profile-save" disabled>Salvar dados</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="confirmation-dialog" class="dialog" aria-labelledby="confirmation-title" aria-describedby="confirmation-message">
     <form id="confirmation-form" class="dialog-inner">
       <div class="confirmation-icon" aria-hidden="true"></div>
       <h2 id="confirmation-title"></h2>
       <p id="confirmation-message" class="confirmation-message"></p>
       <p id="confirmation-error" class="form-error" role="alert"></p>
-        <button type="button" class="button ghost compact refresh-draft hidden">Atualizar dados e revisar</button>
+
       <div class="dialog-actions">
         <button type="button" class="button ghost" id="confirmation-cancel" data-close="confirmation-dialog" autofocus>Cancelar</button>
         <button type="submit" class="button destructive" id="confirmation-submit"></button>

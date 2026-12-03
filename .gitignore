@@ -4,6 +4,10 @@
 *.swp
 *~
 
+# Cache gerado pelo Python
+__pycache__/
+*.py[cod]
+
 # Arquivos do sistema operacional
 .DS_Store
 Thumbs.db

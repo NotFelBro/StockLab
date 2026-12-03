@@ -52,7 +52,7 @@ Modo compartilhado Navegador → Interface e autenticação → API Node.js → 
 | [src/shared](../src/shared) | Validação de estoque usada nos dois modos |
 | [assets/wallpaper](../assets/wallpaper) | Papéis de parede e recursos visuais |
 | [docs/evidencias](evidencias) | Capturas dos fluxos verificados |
-| [tests/legado](../tests/legado) | Testes históricos do servidor Python/SQLite |
+| [Testes legados no Git](https://github.com/NotFelBro/StockLab/tree/da2fe1c1652a25e68104b91ec0a2e7c380262b25/tests) | Testes históricos do servidor Python/SQLite |
 
 O modo compartilhado usa uma revisão de estoque para detectar conflitos de gravação. Quando um cliente tenta salvar sobre uma revisão antiga, a operação é recusada para que ele confira o saldo atualizado. As senhas são armazenadas como hashes scrypt com salt individual e a sessão usa cookie `HttpOnly` com `SameSite=Strict`. A API confere permissões em cada rota restrita. [Implementação do servidor](../src/server/index.js)
 

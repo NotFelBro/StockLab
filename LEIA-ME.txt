@@ -32,7 +32,6 @@ StockLab/
     evidencias/    Capturas e evidências da entrega
     modelos/       Modelo geral editável do StockLab
     fluxogramas-por-cartao/  Fluxogramas por demanda
-  tests/legado/    Verificações históricas da versão Python/SQLite
   changelogs.md       Histórico de mudanças, decisões e evidências
 
 No modo local, index.html carrega src/client/app.js e a validação compartilhada.
@@ -42,8 +41,8 @@ separada, em src/client/auth.html. O navegador chama a API HTTP do Node.js.
 O servidor verifica a sessão e as permissões, valida o estoque e grava dados
 em arquivos JSON fora do projeto, na pasta ~/.stocklab por padrão.
 
-O relatório changelogs.md contém registros de versões anteriores. Os testes em
-tests/legado usam a implementação anterior em Python e dependem de server.py.
+O relatório changelogs.md aponta para as verificações históricas da versão
+Python/SQLite, preservadas no Git.
 
 AMBIENTE
 Pode abrir diretamente no navegador, sem instalar Node, banco de dados ou Docker.

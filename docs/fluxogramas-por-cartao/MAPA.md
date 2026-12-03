@@ -1,0 +1,58 @@
+# Fluxogramas por cartão do StockLab
+
+| Cartão | Arquivo | Páginas do original |
+| --- | --- | --- |
+| [#18 — ⬜ - Documentação e Links 📋](https://trello.com/c/LcVmTK3p) | [18 - Documentação e links.drawio](<18 - Documentação e links.drawio>) | Índice · Cartões Trello |
+| [#19 — 🔴 - Registrar uma saída não reduz o estoque](https://trello.com/c/wbSfKJ6A) | [19 - Baixa de estoque.drawio](<19 - Baixa de estoque.drawio>) | D1 · Entrada e saída de estoque |
+| [#20 — 🔴 - A edição de preço é ignorada](https://trello.com/c/fPq5AlMd) | [20 - Edição de preço.drawio](<20 - Edição de preço.drawio>) | D2 · Preço e valor do estoque |
+| [#21 — 🔴 - O indicador "Valor em estoque" usa a fórmula errada](https://trello.com/c/jjK2oJYS) | [21 - Valor em estoque.drawio](<21 - Valor em estoque.drawio>) | D2 · Preço e valor do estoque |
+| [#22 — 🟡 - O erro de estoque insuficiente fica atrás do formulário](https://trello.com/c/RP0jS6nS) | [22 - Aviso de saldo insuficiente.drawio](<22 - Aviso de saldo insuficiente.drawio>) | D1 · Entrada e saída de estoque |
+| [#23 — 🟡 - Excluir um produto não exige confirmação](https://trello.com/c/D0kuIkpc) | [23 - Proteção da exclusão.drawio](<23 - Proteção da exclusão.drawio>) | D4 · Inativação e histórico |
+| [#24 — 🟡 - A busca diferencia maiúscula e minúsculas](https://trello.com/c/jyVM5Uq6) | [24 - Busca sem distinção de caixa.drawio](<24 - Busca sem distinção de caixa.drawio>) | D5 · Busca de catálogo e unicidade do SKU |
+| [#25 — 🔴 - Saída registrada sem baixa no saldo](https://trello.com/c/hvLmnWa9) | [25 - Saída com baixa no saldo.drawio](<25 - Saída com baixa no saldo.drawio>) | D1 · Entrada e saída de estoque |
+| [#26 — 🔴 - Falha de gravação aparece como sucesso](https://trello.com/c/2KWdchsV) | [26 - Falha de gravação.drawio](<26 - Falha de gravação.drawio>) | D3 · Gravação, conflitos e recuperação local |
+| [#27 — 🔴 - Uma aba pode sobrescrever alterações de outra](https://trello.com/c/RS4XSOxT) | [27 - Conflito entre abas.drawio](<27 - Conflito entre abas.drawio>) | D3 · Gravação, conflitos e recuperação local |
+| [#28 — 🟡 - O histórico identifica produtos apenas pelo nome](https://trello.com/c/tfRmsWkO) | [28 - Identificação no histórico.drawio](<28 - Identificação no histórico.drawio>) | D4 · Inativação e histórico<br>D9 · Consulta e exportação do histórico |
+| [#29 — 🟡 - O saldo pode ser alterado sem registro no histórico](https://trello.com/c/8PnazU08) | [29 - Histórico de ajuste de saldo.drawio](<29 - Histórico de ajuste de saldo.drawio>) | D4 · Inativação e histórico |
+| [#30 — ⚪ - O cadastro aceita SKUs duplicados](https://trello.com/c/TP8GXQ9z) | [30 - SKU duplicado.drawio](<30 - SKU duplicado.drawio>) | D5 · Busca de catálogo e unicidade do SKU |
+| [#31 — 🟠 - Corrigir o registro de saídas de estoque](https://trello.com/c/ESnk0MlX) | [31 - Registro de saídas.drawio](<31 - Registro de saídas.drawio>) | D1 · Entrada e saída de estoque |
+| [#32 — 🟠 - Corrigir a edição de preços e o valor total de estoque](https://trello.com/c/XZz2sgY8) | [32 - Preço e valor em estoque.drawio](<32 - Preço e valor em estoque.drawio>) | D2 · Preço e valor do estoque |
+| [#33 — 🟠 - Evitar perda de dados na gravação local](https://trello.com/c/O7ua8kv9) | [33 - Gravação local.drawio](<33 - Gravação local.drawio>) | D3 · Gravação, conflitos e recuperação local |
+| [#34 — 🟠 - Preservar o histórico e proteger a exclusão de produtos](https://trello.com/c/WpxohIT0) | [34 - Histórico e proteção da exclusão.drawio](<34 - Histórico e proteção da exclusão.drawio>) | D4 · Inativação e histórico |
+| [#35 — 🟠 - Facilitar a busca e confirmar a regra de unicidade do SKU](https://trello.com/c/1JXeBNm6) | [35 - Busca e unicidade do SKU.drawio](<35 - Busca e unicidade do SKU.drawio>) | D5 · Busca de catálogo e unicidade do SKU |
+| [#36 — 🔴 -	Compartilhar o estoque entre operadores e gestores](https://trello.com/c/GWB5A8QW) | [36 - Estoque compartilhado.drawio](<36 - Estoque compartilhado.drawio>) | D6 · Operação compartilhada |
+| [#37 — 🔴 - Fazer inventário físico e conciliar divergências](https://trello.com/c/cLFl7yxr) | [37 - Inventário físico.drawio](<37 - Inventário físico.drawio>) | D7 · Inventário e conciliação |
+| [#38 — 🔴 - Definir estoque mínimo por produto](https://trello.com/c/ZJlPZZx5) | [38 - Estoque mínimo.drawio](<38 - Estoque mínimo.drawio>) | D8 · Estoque mínimo e alertas |
+| [#39 — 🟡 -	Consultar e exportar movimentações por período](https://trello.com/c/NTvPFyDU) | [39 - Histórico por período e CSV.drawio](<39 - Histórico por período e CSV.drawio>) | D9 · Consulta e exportação do histórico |
+| [#40 — 🟡 - Fazer backup e recuperar dados do estoque](https://trello.com/c/GK0WpwrJ) | [40 - Backup e recuperação.drawio](<40 - Backup e recuperação.drawio>) | D10 · Backups e recuperação |
+| [#41 — 🔴 - Dados locais corrompidos impedem até a restauração.](https://trello.com/c/ewdrGx9f) | [41 - Recuperação de dados locais.drawio](<41 - Recuperação de dados locais.drawio>) | D3 · Gravação, conflitos e recuperação local |
+| [#42 — 🔴 - Os backups automáticos ficam no mesmo banco do estoque.](https://trello.com/c/QKu2XIcb) | [42 - Backup automático externo.drawio](<42 - Backup automático externo.drawio>) | D10 · Backups e recuperação<br>D10 · Backup automático diário (#42 e #52) |
+| [#43 — 🔴 - O modo compartilhado ainda precisa de validação entre dois computadores.](https://trello.com/c/34BHShHK) | [43 - Validação do modo compartilhado.drawio](<43 - Validação do modo compartilhado.drawio>) | D6 · Operação compartilhada<br>D6 · Conflito e reconexão (#43, #48 e #51) |
+| [#44 — 🔴 - O aplicativo envia o histórico inteiro a cada gravação.](https://trello.com/c/k6RxZe4M) | [44 - Gravação incremental e paginação.drawio](<44 - Gravação incremental e paginação.drawio>) | D3/D9 · Gravação incremental e paginação (#44) |
+| [#45 — 🟡 - A exclusão permanece bloqueada, mas o usuário só descobre depois de confirmar.](https://trello.com/c/Y2KBGgAJ) | [45 - Aviso de exclusão bloqueada.drawio](<45 - Aviso de exclusão bloqueada.drawio>) | D4 · Inativação e histórico |
+| [#46 — 🟡 - O filtro por produto omite movimentações antigas sem ID.](https://trello.com/c/4NMkP2Uq) | [46 - Histórico legado sem ID.drawio](<46 - Histórico legado sem ID.drawio>) | D9 · Consulta e exportação do histórico |
+| [#47 — 🟡 - A passagem do modo local para o compartilhado não leva o estoque existente.](https://trello.com/c/wc1s8PZg) | [47 - Importação do estoque local.drawio](<47 - Importação do estoque local.drawio>) | D6/D10 · Importação do estoque local (#47) |
+| [#48 — 🟡 - A interface pode exibir dados antigos sem indicar perda de conexão.](https://trello.com/c/p0H3zeVX) | [48 - Conexão e revisão de conflitos.drawio](<48 - Conexão e revisão de conflitos.drawio>) | D6 · Conflito e reconexão (#43, #48 e #51) |
+| [#50 — 🔵 - Ações na sessão de produtos/históricos.](https://trello.com/c/ivzsd0Iy) | [50 - Estado ativo e inativo.drawio](<50 - Estado ativo e inativo.drawio>) | D4 · Inativação e histórico |
+| [#51 — 🔴 - Validar estoque compartilhado em dois computadores físicos](https://trello.com/c/q1OZAZlP) | [51 - Conflito e reconexão.drawio](<51 - Conflito e reconexão.drawio>) | D6 · Conflito e reconexão (#43, #48 e #51) |
+| [#52 — 🟡 - Validar ciclo diário do backup automático](https://trello.com/c/hHrpzBmn) | [52 - Ciclo diário do backup.drawio](<52 - Ciclo diário do backup.drawio>) | D10 · Backup automático diário (#42 e #52) |
+| [#53 — 🟡 - D15 — Responsividade e acessibilidade](https://trello.com/c/zsHYHFty) | [53 - Responsividade e acessibilidade.drawio](<53 - Responsividade e acessibilidade.drawio>) | D15 e D17 · Navegação e apresentação |
+| [#56 — 🟢 - Atualizar fluxogramas Draw.io da lógica de negócio](https://trello.com/c/A2UeRZnQ) | [56 - Fluxogramas StockLab completos.drawio](<56 - Fluxogramas StockLab completos.drawio>) | 28 páginas |
+| [#57 — 🟡 - Formalizar política de exclusão e inativação de produtos](https://trello.com/c/Y2WXtCDk) | [57 - Política de inativação.drawio](<57 - Política de inativação.drawio>) | D4 · Inativação e histórico |
+| [#58 — 🔴 - D11 — Gerenciamento de usuários pelo painel](https://trello.com/c/5Ls18emV) | [58 - Gerenciamento de usuários.drawio](<58 - Gerenciamento de usuários.drawio>) | D11 e D16 · Convites, sessão e contas<br>D11/D16 · Cadastro com aprovação do gestor (#58 e #62) |
+| [#59 — 🔴 - D12 — Auditoria de operações administrativas](https://trello.com/c/NPJLX8Il) | [59 - Auditoria administrativa.drawio](<59 - Auditoria administrativa.drawio>) | D12 · Auditoria administrativa |
+| [#60 — 🔴 - D13 — Normalizar a persistência SQLite](https://trello.com/c/G7p7FCLG) | [60 - Persistência SQLite.drawio](<60 - Persistência SQLite.drawio>) | D13 · Migração e reversão SQLite |
+| [#61 — 🟡 - D14 — Relatório de produtos para reposição](https://trello.com/c/peuTK9sc) | [61 - Relatório de reposição.drawio](<61 - Relatório de reposição.drawio>) | D14 · Relatório de reposição (#61) |
+| [#62 — 🔴 - D16 — Implementar rotas de login, cadastro e proteção de rotas privadas](https://trello.com/c/duT4bZX8) | [62 - Login e aprovação de cadastro.drawio](<62 - Login e aprovação de cadastro.drawio>) | D11 e D16 · Convites, sessão e contas<br>D11/D16 · Cadastro com aprovação do gestor (#58 e #62) |
+| [#63 — 🟡 - D17.1 — Implementar modo Dark (tema claro/escuro)](https://trello.com/c/ePYe2v63) | [63 - Tema claro e escuro.drawio](<63 - Tema claro e escuro.drawio>) | D15 e D17 · Navegação e apresentação |
+| [#64 — 🟡 - D17.2 — Melhorar visualização dos produtos (tabela, cards e detalhes)](https://trello.com/c/1sJWM9vL) | [64 - Visualização do catálogo.drawio](<64 - Visualização do catálogo.drawio>) | D15 e D17 · Navegação e apresentação |
+| [#65 — 🟢 - D17.3 — Criar fundo animado com identidade do StockLab](https://trello.com/c/ae7JFl2P) | [65 - Fundo animado.drawio](<65 - Fundo animado.drawio>) | D15 e D17 · Navegação e apresentação |
+| [#66 — 🟢 - D17.4 — Refinar animações e estados visuais](https://trello.com/c/PweBUFle) | [66 - Animações e estados visuais.drawio](<66 - Animações e estados visuais.drawio>) | D15 e D17 · Navegação e apresentação |
+| [#67 — 🟡 - D17.5 — Validar acessibilidade visual e performance](https://trello.com/c/xqzahLJx) | [67 - Acessibilidade e desempenho.drawio](<67 - Acessibilidade e desempenho.drawio>) | D15 e D17 · Navegação e apresentação |
+| [#68 — 🟡 - Implementar acesso ao controle/configuração do perfil](https://trello.com/c/PN2QHjyy) | [68 - Configuração do perfil.drawio](<68 - Configuração do perfil.drawio>) | Meu perfil · Dados da própria conta |
+| [#69 — 🟢 - Tornar funcional o cartão Estoque em tempo real](https://trello.com/c/uStwQUg1) | [69 - Indicador de conexão.drawio](<69 - Indicador de conexão.drawio>) | Conexão do servidor no login (#69) |
+| [#70 — 🔴 - Reforçar a segurança e a privacidade do StockLab](https://trello.com/c/RJanK4Y6) | [70 - Segurança e privacidade.drawio](<70 - Segurança e privacidade.drawio>) | Segurança · Proteção de requisições (#70)<br>Segurança · Senhas e acesso privado (#70) |
+| [#71 — Adicionar imagem, peso e dimensões ao cadastro de produtos](https://trello.com/c/zy7EV6jS) | [71 - Imagem e medidas dos produtos.drawio](<71 - Imagem e medidas dos produtos.drawio>) | Produtos · Imagem, peso e dimensões (#71)<br>Produtos · Prévia e miniaturas (#71) |
+| [#72 — Adicionar gráfico circular de indicadores à visão geral do estoque](https://trello.com/c/nJev6fjd) | [72 - Gráficos do estoque.drawio](<72 - Gráficos do estoque.drawio>) | Painel · Gráficos e indicadores (#72) |
+
+Os cartões #49 (risco), #54 (regressão) e #55 (Figma) são referenciados no índice original, sem uma página de fluxo própria. A página de apresentação é a referência compartilhada das demandas D15 e D17.

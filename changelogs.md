@@ -20,7 +20,7 @@ Este histórico acompanha a evolução da demonstração 1.4 até o StockLab 1.5
 
 O Trello reuniu demandas, prioridades e evidências. O Figma apoiou o desenho da interface e a prototipagem dos fluxos. O Draw.io registrou as regras de negócio por demanda. O desenvolvimento usou VS Code, com HTML, CSS e JavaScript no navegador, Python e SQLite na etapa anterior de compartilhamento e Node.js e JSON na arquitetura atual.
 
-Git e GitHub preservaram as versões e os arquivos da entrega. As verificações foram feitas no Chrome com dados fictícios e em testes no servidor. Os testes históricos de Python e SQLite estão em `tests/legado`. Os relatos de execução e as capturas acompanham as demandas nas seções a seguir.
+Git e GitHub preservaram as versões e os arquivos da entrega. As verificações foram feitas no Chrome com dados fictícios e em testes no servidor. Os testes históricos de Python e SQLite estão preservados no Git. Os relatos de execução e as capturas acompanham as demandas nas seções a seguir.
 
 [Quadro no Trello](https://trello.com/b/hODJF9i5/stocklab) · [Protótipo no Figma](https://www.figma.com/design/M2IPAC8CPCrBMuALDtfrmm/StockLab?node-id=38-339) · [Fluxogramas editáveis](docs/modelos/Fluxogramas_StockLab.drawio) · [Repositório no GitHub](https://github.com/NotFelBro/StockLab)
 
@@ -1690,7 +1690,7 @@ Em 30/11/2026, os quatro cenários passaram no Python 3.13.14.
 | Concorrência | Duas sessões enviaram saídas em paralelo a partir da mesma revisão. Uma recebeu HTTP 200 e a outra HTTP 409. O banco ficou com uma única baixa e um único lançamento. |
 | Restauração de backup | A cópia foi revisada e uma tentativa de restaurar com revisão antiga recebeu HTTP 409. A restauração com revisão atual recuperou saldo e histórico e criou uma cópia do estado imediatamente anterior. |
 
-As requisições passam pelo manipulador HTTP do servidor e usam conexões SQLite reais. O transporte em memória permite executar a suíte em ambientes que restringem sockets. A conferência de interface, do modo local do navegador, do indicador de valor em estoque, de HTTPS, do ciclo de backup automático e do uso em dois computadores físicos fica fora desta execução. [Verificações automatizadas](tests/legado/test_regressao.py)
+As requisições passam pelo manipulador HTTP do servidor e usam conexões SQLite reais. O transporte em memória permite executar a suíte em ambientes que restringem sockets. A conferência de interface, do modo local do navegador, do indicador de valor em estoque, de HTTPS, do ciclo de backup automático e do uso em dois computadores físicos fica fora desta execução. [Verificações automatizadas](https://github.com/NotFelBro/StockLab/blob/da2fe1c1652a25e68104b91ec0a2e7c380262b25/tests/test_regressao.py)
 
 ## Aula 4 — D15 · Responsividade e acessibilidade
 
@@ -1758,7 +1758,7 @@ Em 30/11/2026, dois servidores StockLab de teste usaram bancos SQLite separados 
 
 O SHA-256 do conteúdo do JSON coincidiu com o valor no arquivo. A prévia e a restauração pela API em um segundo banco vazio recuperaram o saldo 5, o preço de R$ 100,00 e a saída de duas unidades. A aplicação executada no ensaio usou o intervalo original de 24 horas.
 
-O teste automatizado exercita uma rodada do agendador em 23h59min59s e outra em 24h exatas, com relógio controlado. A primeira preservou as cópias existentes e a segunda criou as novas, tanto em arquivo quanto no SQLite. A suíte completa passou com nove testes. [Teste do agendador](tests/legado/test_backup_diario.py)
+O teste automatizado exercita uma rodada do agendador em 23h59min59s e outra em 24h exatas, com relógio controlado. A primeira preservou as cópias existentes e a segunda criou as novas, tanto em arquivo quanto no SQLite. A suíte completa passou com nove testes. [Teste do agendador](https://github.com/NotFelBro/StockLab/blob/da2fe1c1652a25e68104b91ec0a2e7c380262b25/tests/test_backup_diario.py)
 
 ```bash
 python3 -B -m unittest discover -s tests -v
@@ -1953,7 +1953,7 @@ Uma demanda concluída tem proposta atendida, implementação preservada, fluxo 
 
 Os formulários **Novo produto** e **Editar produto** aceitam um link direto HTTPS para a imagem e exibem uma prévia. Peso em kg e comprimento, largura e altura em cm podem ser preenchidos separadamente. Os campos são opcionais para todo o catálogo. Limpar um campo remove o dado correspondente ao salvar. Os detalhes do produto exibem a imagem e as medidas registradas. Os dados são persistidos no navegador no modo local e no SQLite no modo compartilhado. [Cartão #71 no Trello](https://trello.com/c/zy7EV6jS)
 
-No Chrome a 390 px, foram verificados a prévia com uma imagem de teste, a edição de um produto existente, a consulta das medidas após recarregar e o cadastro de um novo produto. A suíte passou com 19 testes. O novo teste da API verifica persistência, remoção de dados, compatibilidade com clientes anteriores e rejeição de valores inválidos. [Teste de regressão](tests/legado/test_regressao.py)
+No Chrome a 390 px, foram verificados a prévia com uma imagem de teste, a edição de um produto existente, a consulta das medidas após recarregar e o cadastro de um novo produto. A suíte passou com 19 testes. O novo teste da API verifica persistência, remoção de dados, compatibilidade com clientes anteriores e rejeição de valores inválidos.
 
 [Captura do formulário de edição com a imagem ilustrativa, o peso e as três dimensões preenchidas](docs/evidencias/card-71-edicao-imagem-medidas.png)
 
@@ -2016,7 +2016,7 @@ No Chrome, dois clientes conectados ao mesmo servidor consultaram o produto cada
 
 ### Organização e verificação
 
-O código foi organizado em `src/client`, `src/server` e `src/shared`. Os roteiros, as evidências e os modelos ficam em `docs`. O `index.html` continua sendo a entrada do modo local e `node server.js` inicia o modo compartilhado. Os testes de Python e SQLite foram arquivados em `tests/legado`. [Arquitetura e instruções de execução](LEIA-ME.txt)
+O código foi organizado em `src/client`, `src/server` e `src/shared`. Os roteiros, as evidências e os modelos ficam em `docs`. O `index.html` continua sendo a entrada do modo local e `node server.js` inicia o modo compartilhado. As verificações da versão anterior foram preservadas no histórico do Git. [Arquitetura e instruções de execução](LEIA-ME.txt)
 
 A verificação usou Chrome, contas fictícias e arquivos de dados temporários. Foram conferidos a abertura direta do `index.html`, o catálogo, a autenticação, a aprovação, a auditoria, a operação do perfil e a separação entre os modos. A tabela acima registra os resultados observados durante a execução.
 

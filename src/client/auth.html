@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Acesso ao estoque compartilhado | StockLab</title>
+  <link rel="stylesheet" href="/src/client/styles.css">
+  <script defer src="/src/client/auth.js"></script>
+</head>
+<body>
+  <div class="login-screen">
+    <div class="login-wallpaper">
+      <div class="wallpaper wallpaper--login" aria-hidden="true"></div>
+      <div class="brand"><span class="brand-icon" aria-hidden="true">S.</span><strong>StockLab</strong></div>
+      <div class="login-wallpaper-copy">
+        <p class="login-overline">Modo compartilhado</p>
+        <p class="login-slogan">Seu estoque.<br>Sob controle.</p>
+        <p class="login-description">Acesse o estoque que sua equipe usa na rede local.</p>
+        <section class="login-summary" aria-label="Conexão com o StockLab">
+          <h2 class="login-overline">Conexão com o StockLab</h2>
+          <p id="login-server-status" role="status" data-state="checking">Verificando conexão…</p>
+        </section>
+      </div>
+      <p class="login-version">StockLab · Versão 1.5</p>
+    </div>
+    <main class="auth-content">
+      <form class="login-card" id="stock-auth-form" method="post">
+        <div class="auth-intro">
+          <p class="eyebrow">Estoque compartilhado</p>
+          <h1 id="stock-auth-title">Entrar</h1>
+        </div>
+        <div class="auth-fields">
+          <label><span id="stock-auth-identifier-label">Usuário/Gmail</span>
+            <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254">
+          </label>
+          <label id="stock-auth-gmail-field" class="hidden">Gmail fictício
+            <input type="email" name="email" autocomplete="email" placeholder="exemplo@gmail.com"
+              maxlength="254" disabled>
+          </label>
+          <label>Senha
+            <input type="password" name="password" autocomplete="current-password" required maxlength="128">
+          </label>
+        </div>
+        <p class="form-error" id="stock-auth-error" role="alert"></p>
+        <p class="form-hint" id="stock-auth-status" role="status"></p>
+        <button type="submit" class="button primary" id="stock-auth-submit">Entrar</button>
+        <div class="auth-actions">
+          <a class="auth-link" id="stock-auth-switch" href="/cadastro">Criar conta</a>
+          <a class="auth-link" href="/?local=1">Abrir modo local</a>
+        </div>
+      </form>
+    </main>
+  </div>
+</body>
+</html>

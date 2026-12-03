@@ -1,0 +1,58 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" compressed="false"><diagram id="d09" name="D9 · Consulta e exportação do histórico">
+    <mxGraphModel grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1020" pageHeight="768" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="page-title" value="D9 · Consulta e exportação do histórico" style="text;html=0;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=25;fontStyle=1;fontColor=#17223b;" parent="1" vertex="1">
+          <mxGeometry x="35" y="18" width="950" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="page-summary" value="Movimentações atuais usam ID de produto. Registros sem ID aparecem em opções de histórico legado baseadas no nome." style="text;html=0;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=15;fontColor=#546176;" parent="1" vertex="1">
+          <mxGeometry x="35" y="64" width="950" height="49" as="geometry" />
+        </mxCell>
+        <mxCell id="page-source" value="Código de referência · app.js: historyProductKey, filteredMovements, renderMovements, exportMovements" style="text;html=0;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=12;fontColor=#546176;" parent="1" vertex="1">
+          <mxGeometry x="35" y="708" width="950" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="start" value="Abrir movimentações e escolher datas, produto ou operação" style="rounded=1;arcSize=45;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#eae7ff;strokeColor=#6459db;fontColor=#302675;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="357" y="128" width="306" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="date" value="Data inicial é posterior à final?" style="rhombus;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#eaf1ff;strokeColor=#5773a4;fontColor=#17223b;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="357" y="243" width="306" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="invalid" value="Mostrar intervalo inválido e impedir exportação" style="rounded=1;arcSize=14;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#fff0ee;strokeColor=#bb514b;fontColor=#802c28;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="35" y="243" width="268" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="filter" value="Filtrar por data local, tipo e ID do produto ou chave legada" style="rounded=1;arcSize=14;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#ffffff;strokeColor=#78879d;fontColor=#17223b;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="357" y="358" width="306" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="choice" value="Solicitou CSV?" style="rhombus;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#eaf1ff;strokeColor=#5773a4;fontColor=#17223b;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="357" y="473" width="306" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="screen" value="Exibir histórico paginado e total da consulta" style="rounded=1;arcSize=45;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#eaf9f1;strokeColor=#448367;fontColor=#174e3b;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="35" y="588" width="268" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="file" value="Exportar todos os resultados filtrados no CSV" style="rounded=1;arcSize=45;html=0;whiteSpace=wrap;align=center;verticalAlign=middle;fillColor=#eaf9f1;strokeColor=#448367;fontColor=#174e3b;fontFamily=Arial;fontSize=14;spacing=10;strokeWidth=1.4;" parent="1" vertex="1">
+          <mxGeometry x="717" y="588" width="268" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="edge0" value="" parent="1" edge="1" source="start" target="date" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge1" value="Sim" parent="1" edge="1" source="date" target="invalid" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge2" value="Não" parent="1" edge="1" source="date" target="filter" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge3" value="" parent="1" edge="1" source="filter" target="choice" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge4" value="Não" parent="1" edge="1" source="choice" target="screen" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge5" value="Sim" parent="1" edge="1" source="choice" target="file" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;endArrow=block;endFill=1;strokeColor=#53637c;strokeWidth=1.6;fontSize=12;fontFamily=Arial;fontColor=#17223b;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  </mxfile>
