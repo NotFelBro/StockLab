@@ -1,21 +1,49 @@
 STOCKLAB - VERSAO 1.5 | SISTEMA FICTICIO PARA ANALISE DE PROJETO
 
+DOCUMENTAÇÃO DO PROJETO
+
+  docs/manual-do-usuario.md  Guia de operação para gestores e operadores
+  changelogs.md                Changelog, decisões e evidências
+  docs/documentacao-final.md Visão do produto, identidade visual e arquitetura
+
 1) Extraia todo o arquivo ZIP para uma pasta no computador.
 2) Abra o arquivo index.html no navegador Google Chrome ou Microsoft Edge.
 3) Explore as paginas Visao geral, Produtos, Movimentacoes e Sobre o sistema.
 4) Caso precise reiniciar as informacoes, clique em "Restaurar dados".
-5) Os registros ficam apenas no navegador utilizado; nao ha servidor ou banco externo.
+5) No modo local, os registros ficam apenas no navegador utilizado.
 
 SOBRE O PROJETO
 O sistema foi recebido de uma empresa anterior. A equipe atual devera compreender
 as funcionalidades existentes e elaborar um PLANO DE EVOLUCAO DO SOFTWARE.
 O objetivo NAO e desenvolver casos de teste formais nesta atividade.
 
-ARQUIVOS
-index.html - estrutura da interface
-styles.css - aparencia das telas
-app.js - regras da aplicacao e armazenamento local
-Roteiro_Alunos_StockLab.pdf - orientacoes da atividade
+ARQUITETURA E ARQUIVOS
+
+StockLab/
+  index.html       Entrada da interface do estoque, nos dois modos
+  server.js        Entrada do servidor Node.js
+  src/
+    client/        Interface, autenticação no navegador e estilos
+    server/        Rotas HTTP, sessões, permissões e persistência em JSON
+    shared/        Validação de estoque usada no navegador e no servidor
+  assets/          Papéis de parede e recursos visuais
+  docs/
+    aulas/         Roteiros e materiais do SENAI
+    evidencias/    Capturas e evidências da entrega
+    modelos/       Modelo geral editável do StockLab
+    fluxogramas-por-cartao/  Fluxogramas por demanda
+  tests/legado/    Verificações históricas da versão Python/SQLite
+  changelogs.md       Histórico de mudanças, decisões e evidências
+
+No modo local, index.html carrega src/client/app.js e a validação compartilhada.
+O navegador lê e grava o estoque no localStorage do endereço de origem. O
+modo compartilhado usa a mesma interface do estoque e uma página de login
+separada, em src/client/auth.html. O navegador chama a API HTTP do Node.js.
+O servidor verifica a sessão e as permissões, valida o estoque e grava dados
+em arquivos JSON fora do projeto, na pasta ~/.stocklab por padrão.
+
+O relatório changelogs.md contém registros de versões anteriores. Os testes em
+tests/legado usam a implementação anterior em Python e dependem de server.py.
 
 AMBIENTE
 Pode abrir diretamente no navegador, sem instalar Node, banco de dados ou Docker.
@@ -23,84 +51,45 @@ Em navegadores que restringem armazenamento local em arquivos, a turma pode
 utilizar a extensao Live Server do VS Code ou um servidor local HTTP simples.
 
 AVISO
-Software demonstrativo. O modo local funciona sem autenticação e sem servidor.
+Software demonstrativo. O modo local funciona sem autenticação e sem servidor de aplicação.
 Use dados fictícios na demonstração.
 
-MODO COMPARTILHADO (Python 3.10+)
+IMPORTAR O ESTOQUE NO NAVEGADOR
+Abra o StockLab no endereço que você costuma usar. Em Backups, selecione o
+arquivo JSON em "Abrir backup ou estoque local". Confira a prévia, clique em
+"Restaurar esta cópia" e confirme. O estoque fica no LocalStorage desse
+endereço e perfil de navegador. Se já houver estoque salvo, a importação guarda
+o estado anterior antes de substituir os dados. "Criar backup agora" baixa uma
+cópia JSON do estoque deste navegador.
 
-Crie a conta inicial de gestor e inicie o servidor na mesma máquina:
+MODO COMPARTILHADO (Node.js 22 ou superior)
 
-  python3 server.py usuario gestor gestor
-  python3 server.py servir
+1) Na pasta do projeto, execute "node server.js" para abrir no próprio
+   computador. Para aceitar conexões de outros computadores na rede local,
+   execute "node server.js --rede". Não é preciso instalar dependências.
+2) No computador servidor, use o botão "Modo compartilhado" ou abra
+   http://127.0.0.1:8000. Nos demais computadores, abra um dos endereços
+   "Na rede" exibidos no terminal do servidor.
+   A entrada abre /login. Se ainda não tiver usuário, selecione "Criar conta",
+   informe um nome de usuário, um Gmail fictício e uma senha. Após a aprovação,
+   entre com o usuário, o nome de exibição ou o Gmail cadastrado e a mesma senha. O Gmail aparece
+   em Meu perfil e não precisa receber mensagens. O cartão de conexão mostra se o
+   servidor está respondendo.
+   As contas são deste servidor JavaScript. Ao reiniciá-lo, entre novamente.
+3) O estoque compartilhado inicial está vazio. Para levar dados existentes,
+   baixe uma cópia em Backups no modo local e importe-a em Backups no
+   endereço compartilhado. Revise os dados antes de confirmar.
+4) Mantenha um único processo do servidor em execução. Ele atualiza os clientes
+   a cada dois segundos quando não há um formulário aberto. Se outra pessoa
+   gravar primeiro, feche o formulário, confira os dados e repita a operação.
 
-Abra http://127.0.0.1:8000 e entre primeiro como gestor para inicializar o
-catálogo da demonstração. O operador consulta o estoque e registra entradas
-e saídas. O gestor também administra o catálogo, o inventário e os backups.
-
-No login, selecione Criar conta e informe usuário, Gmail e senha do StockLab.
-Use uma senha de 12 a 1024 caracteres para novas contas.
-A conta criada tem perfil de operador. Depois, entre com o nome ou Gmail e
-a senha cadastrada. Contas antigas continuam usando o nome de usuário.
-O servidor valida o formato do Gmail, sem enviar confirmação ao endereço.
-O Gmail de login é separado do e-mail de contato editável em Meu perfil.
-Contas também podem ser provisionadas pelo comando usuario no servidor.
-Em Usuários, o gestor consulta os perfis e pode inativar ou reativar contas de
-operador. A inativação encerra as sessões abertas da conta.
-
-Após o primeiro login de uma nova conta cadastrada pelo site, clique em
-Solicitar código na tela de acesso ao estoque. O gestor abre Usuários, atualiza
-a lista, confere o código de referência e seleciona Confirmar acesso.
-A tela de espera abre o estoque automaticamente após a aprovação, com
-permissões de operador. As contas já existentes continuam com seu acesso.
-
-Para acesso de outros computadores, inicie o servidor com HTTPS:
-
-  python3 server.py servir --host 0.0.0.0 --cert certificado.pem --key chave.pem
-
-Abra https://IP-DO-SERVIDOR:8000 com um certificado válido para o endereço e
-confiável nos clientes. O HTTP fica restrito ao acesso pela própria máquina.
-O servidor aceita até cinco tentativas por minuto, por endereço IP e por
-operação de login ou cadastro.
-
-O banco fica em ~/.stocklab/stocklab.sqlite3 por padrão. Para mudar o caminho,
-passe "--db CAMINHO" antes de "usuario" ou "servir" em todos os comandos.
-O banco compartilhado começa com os dados de demonstração. Para migrar seus
-dados, use "Exportar estoque para migração" em Produtos no modo local. Entre
-como gestor no modo compartilhado, abra Backups e escolha o JSON em "Abrir
-backup ou estoque local". Revise a prévia e confirme a restauração para
-substituir o estoque compartilhado. O servidor guarda uma cópia do estoque
-anterior antes da troca.
-
-A área Backups permite revisar, baixar e restaurar cópias JSON. Com o servidor
-ligado, o estoque inicializado recebe cópias automáticas diárias em arquivos
-JSON. O caminho padrão é uma pasta com o nome do banco seguido de ".backups".
-Use "servir --backup-dir CAMINHO" para gravar as cópias em outro volume.
-Em um banco novo, crie uma conta de gestor, entre e selecione "Abrir backup
-ou estoque local" para revisar e restaurar uma das cópias automáticas.
-Os arquivos portáteis têm limite de 32 MiB menos 1 KiB, reservado para o
-envelope da requisição de recuperação.
-
-No modo compartilhado, o painel informa o estado da conexão e a última
-atualização. Em caso de divergência, use "Atualizar dados e revisar" no
-formulário para consultar o saldo mais recente e conferir os campos.
-
-O modo local continua disponível pelo index.html. Ele inclui inventário,
-estoque mínimo, filtros e exportação de histórico. Contas, estoque em rede
-e backups programados são recursos do servidor.
-Se os dados locais estiverem inválidos, "Restaurar dados" abre a confirmação
-de recuperação. O navegador guarda a cópia original na chave
-"stocklab.demo.v14.recovery" antes de reiniciar a demonstração.
-
-Persistência SQLite (D13)
-O servidor migra o estoque antigo na primeira abertura do banco. Produtos,
-movimentações e inventários passam a usar tabelas relacionadas. Backups
-stocklab-backup-v1 continuam disponíveis para exportação e recuperação.
-
-Antes de atualizar, pare o servidor e preserve uma cópia do banco SQLite.
-Para voltar à versão anterior, pare o servidor e execute com a versão atual:
-
-  python3 server.py --db /caminho/stocklab.sqlite3 reverter-estoque
-
-Em seguida, inicie a versão anterior apontando para o mesmo banco. A reversão
-reconstitui o documento com a revisão atual. Abrir o banco novamente com a
-versão atual normaliza o estoque outra vez.
+A cópia compartilhada fica em ~/.stocklab/estoque-compartilhado.json, sem
+SQLite. O modo local continua no LocalStorage do endereço de origem. Alterar
+o endereço ou a porta do modo local altera o armazenamento que o navegador lê.
+O cadastro cria contas de operador. Operadores consultam o painel, o catálogo
+e o histórico e registram entradas e saídas. Gestores também administram o
+catálogo, o inventário e as cópias de segurança. No modo compartilhado,
+o gestor libera novos operadores na área Usuários e acompanha as alterações
+em Auditoria. Cada conta pode editar o nome e o Gmail usado no login em Meu perfil.
+A conexão usa HTTP. Use
+--rede somente em uma rede local confiável.
