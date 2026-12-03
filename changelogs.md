@@ -1,4 +1,30 @@
-# StockLab — diagnóstico e plano de evolução
+# Changelog do StockLab
+
+Este histórico acompanha a evolução da demonstração 1.4 até o StockLab 1.5. As seções preservam o diagnóstico, as propostas de cada etapa, as decisões que mudaram durante o projeto e os resultados registrados na época. Para conhecer o produto atual ou aprender a operá-lo, consulte os documentos abaixo.
+
+[Manual do usuário](docs/manual-do-usuario.md) · [Documentação final do projeto](docs/documentacao-final.md)
+
+## Resumo da evolução
+
+| Etapa | Mudança e decisão |
+| --- | --- |
+| Diagnóstico da versão 1.4 | Foram identificadas divergências de saldo e valor, perda de dados na gravação e problemas na exclusão de produtos e na busca. As demandas foram agrupadas em D1–D5 no Trello. |
+| Primeira implementação | A proposta inicial priorizou saldo, preço e persistência. A execução começou pela gravação local (D3), seguida da baixa de estoque (D1) e da edição de preço e cálculo de valor (D2). |
+| Catálogo e rastreabilidade | A proposta de exclusão com confirmação evoluiu para inativação reversível para manter saldo e histórico. O SKU ficou reservado inclusive para produtos inativos. A movimentação passou a guardar o vínculo com o cadastro. |
+| Expansão funcional | Entraram inventário, estoque mínimo, relatórios de reposição, exportações, backups e recuperação. A interface recebeu tema claro e escuro, visualização em cards, fundo animado e estados de interação. |
+| Primeira versão compartilhada | O estoque central foi implementado em Python e SQLite, com autenticação, administração de operadores e auditoria. A proposta de convites deu lugar ao cadastro aberto com aprovação pelo gestor. |
+| Migração de arquitetura | Em 2 de dezembro de 2026, o aplicativo voltou temporariamente ao modo local em JavaScript e os dados legados foram exportados. O compartilhamento voltou com o servidor Node.js e arquivos JSON, mantendo o modo local no navegador. |
+| Integração final | Usuários, Auditoria e Meu perfil retornaram ao modo compartilhado. Entraram foto, presença, sincronização de nomes, Gmail fictício e login por nome de exibição. A revisão final alinhou as ações de tabela e cards, preservou categorias importadas e melhorou a navegação pelo gráfico. |
+
+## Ferramentas e fluxo de trabalho
+
+O Trello reuniu demandas, prioridades e evidências. O Figma apoiou o desenho da interface e a prototipagem dos fluxos. O Draw.io registrou as regras de negócio por demanda. O desenvolvimento usou VS Code, com HTML, CSS e JavaScript no navegador, Python e SQLite na etapa anterior de compartilhamento e Node.js e JSON na arquitetura atual.
+
+Git e GitHub preservaram as versões e os arquivos da entrega. As verificações foram feitas no Chrome com dados fictícios e em testes no servidor. Os testes históricos de Python e SQLite estão em `tests/legado`. Os relatos de execução e as capturas acompanham as demandas nas seções a seguir.
+
+[Quadro no Trello](https://trello.com/b/hODJF9i5/stocklab) · [Protótipo no Figma](https://www.figma.com/design/M2IPAC8CPCrBMuALDtfrmm/StockLab?node-id=38-339) · [Fluxogramas editáveis](docs/modelos/Fluxogramas_StockLab.drawio) · [Repositório no GitHub](https://github.com/NotFelBro/StockLab)
+
+## Registro original do diagnóstico
 
 **Unidade curricular:** Projetos de Software  
 **Equipe:** [Felipe Lima Santos (Chefe), e meu agente (confidencial). ]  
@@ -46,7 +72,7 @@ A divisão em **Visão geral**, **Produtos**, **Movimentações** e **Sobre o si
 | Cadastro | O sistema aceita SKUs duplicados. | Se o SKU for o identificador único na loja, a duplicidade pode levar à seleção do item errado. A regra precisa de confirmação. |
 | Restauração | **Restaurar dados** usa uma confirmação nativa do navegador e volta aos dados iniciais. | A ação já pede confirmação e apaga as alterações locais. O recurso serve para reiniciar a demonstração. |
 
-**Base do diagnóstico:** leitura de [index.html](index.html), [styles.css](styles.css), [app.js](app.js) e [ANOTACOES.txt](ANOTACOES.txt). A baixa de saída, a falha de gravação e o conflito entre abas foram reproduzidos executando o JavaScript com interface e armazenamento simulados. A sobreposição do aviso foi inferida pelo código e ficou sem validação visual no navegador.
+**Base do diagnóstico** — leitura de [index.html](index.html), [styles.css](src/client/styles.css), [app.js](src/client/app.js) e das anotações originais da atividade. A baixa de saída, a falha de gravação e o conflito entre abas foram reproduzidos executando o JavaScript com interface e armazenamento simulados. A sobreposição do aviso foi inferida pelo código e ficou sem validação visual no navegador.
 
 ## 5. Backlog de correções e melhorias
 
@@ -65,10 +91,6 @@ Os responsáveis abaixo são papéis propostos. A equipe deve associá-los aos i
 [Quadro StockLab no Trello](https://trello.com/b/hODJF9i5/stocklab)
 
 Na captura fornecida em 25/11/2026, a coluna **BackLog** reúne os achados, **Ideias/pendências** contém cinco propostas de evolução e **Planejado** contém as cinco demandas consolidadas. O recorte da versão 1.5 é definido na seção 7.
-
-<!-- Para incorporar a captura original, salve-a ao lado deste relatório como quadro-stocklab.png e descomente a linha abaixo.
-![Captura do quadro StockLab no Trello](quadro-stocklab.png)
--->
 
 ## 6. Ideias de evolução para o front-end e a camada de dados
 
@@ -138,7 +160,7 @@ Os trechos abaixo correspondem à implementação local da versão 1.5. Os arqui
 
 ### D3 — Segurança da gravação local
 
-Em [app.js](app.js), a aplicação carrega a cópia persistida na mesma chave usada pela versão 1.4. A função `persist()` obtém um bloqueio exclusivo com Web Locks e compara o conteúdo atual com a cópia que originou a alteração. Só atualiza a memória depois de gravar o conjunto completo. O retorno indica se a tela pode fechar o formulário e confirmar a operação.
+Em [app.js](src/client/app.js), a aplicação carrega a cópia persistida na mesma chave usada pela versão 1.4. A função `persist()` obtém um bloqueio exclusivo com Web Locks e compara o conteúdo atual com a cópia que originou a alteração. Só atualiza a memória depois de gravar o conjunto completo. O retorno indica se a tela pode fechar o formulário e confirmar a operação.
 
 ```javascript
   const KEY = 'stocklab.demo.v14';
@@ -194,7 +216,7 @@ Se a leitura inicial falhar, o aviso é exibido após a renderização.
 
 ### D1 — Registro de saídas de estoque
 
-Em [app.js](app.js), o formulário informa o saldo do produto selecionado. O envio valida a quantidade e prepara o saldo e a movimentação para uma única gravação via D3. A função compartilhada `appendMovement()`, documentada em D4, monta o registro de histórico.
+Em [app.js](src/client/app.js), o formulário informa o saldo do produto selecionado. O envio valida a quantidade e prepara o saldo e a movimentação para uma única gravação via D3. A função compartilhada `appendMovement()`, documentada em D4, monta o registro de histórico.
 
 ```javascript
   function updateMovementBalance() {
@@ -267,7 +289,7 @@ Em [index.html](index.html), o diálogo inclui o saldo disponível e o aviso jun
 
 ### D2 — Edição de preços e valor em estoque
 
-A função `saveProduct()` em [app.js](app.js) valida e inclui o preço no cadastro que será gravado via D3. O trecho mostra também a integração com D4 para registrar ajustes de saldo. A linha de renderização do indicador soma os preços em centavos multiplicados pelos saldos e converte o total para reais.
+A função `saveProduct()` em [app.js](src/client/app.js) valida e inclui o preço no cadastro que será gravado via D3. O trecho mostra também a integração com D4 para registrar ajustes de saldo. A linha de renderização do indicador soma os preços em centavos multiplicados pelos saldos e converte o total para reais.
 
 ```javascript
   async function saveProduct(event) {
@@ -318,7 +340,7 @@ A função `saveProduct()` em [app.js](app.js) valida e inclui o preço no cadas
 
 ### D4 — Histórico, ajuste de saldo e proteção da exclusão
 
-Em [app.js](app.js), `appendMovement()` guarda o ID e o nome do produto no momento do registro. A edição de saldo usa essa função para salvar um ajuste com diferença, motivo e data. Movimentações antigas continuam legíveis com o nome armazenado originalmente. As duas listas exibem o tipo **Ajuste** e o sinal da diferença.
+Em [app.js](src/client/app.js), `appendMovement()` guarda o ID e o nome do produto no momento do registro. A edição de saldo usa essa função para salvar um ajuste com diferença, motivo e data. Movimentações antigas continuam legíveis com o nome armazenado originalmente. As duas listas exibem o tipo **Ajuste** e o sinal da diferença.
 
 ```javascript
   function movementDetails(movement) {
@@ -421,7 +443,7 @@ O formulário de produto em [index.html](index.html) inclui o motivo de ajuste, 
 
 ### D5 — Busca por nome e SKU
 
-Em [app.js](app.js), a busca remove espaços das extremidades e ignora maiúsculas e minúsculas, preservando o filtro por categoria. A exportação usa o mesmo conjunto filtrado. A unicidade do SKU depende de confirmação da regra de negócio e permanece pendente.
+Em [app.js](src/client/app.js), a busca remove espaços das extremidades e ignora maiúsculas e minúsculas, preservando o filtro por categoria. A exportação usa o mesmo conjunto filtrado. A unicidade do SKU depende de confirmação da regra de negócio e permanece pendente.
 
 ```javascript
   const normalizeSearch = text => text.trim().toLocaleLowerCase('pt-BR');
@@ -534,7 +556,7 @@ Em [index.html](index.html), o card usa um diálogo com título, descrição, av
   </dialog>
 ```
 
-Em [styles.css](styles.css), o CSS apresenta os avisos dos formulários e define as variações de restauração e exclusão, o fundo desfocado e a animação com suporte a movimento reduzido.
+Em [styles.css](src/client/styles.css), o CSS apresenta os avisos dos formulários e define as variações de restauração e exclusão, o fundo desfocado e a animação com suporte a movimento reduzido.
 
 ```css
 .form-hint {
@@ -681,7 +703,7 @@ p.form-error:empty {
 
 ### Identificação da versão
 
-A versão 1.5 é identificada no cabeçalho e na seção **Sobre** de [index.html](index.html), no comentário inicial de [app.js](app.js) e na primeira linha de [LEIA-ME.txt](LEIA-ME.txt).
+A versão 1.5 é identificada no cabeçalho e na seção **Sobre** de [index.html](index.html), no comentário inicial de [app.js](src/client/app.js) e na primeira linha de [LEIA-ME.txt](LEIA-ME.txt).
 
 ```html
         <section class="hero"><div><div class="eyebrow">SISTEMA DE GESTÃO · VERSÃO 1.5</div><h1 id="page-title">Visão geral do estoque</h1><p id="page-description">Acompanhe os produtos, o saldo disponível e as últimas movimentações.</p></div><div class="hero-actions"><button class="button ghost" id="reset-btn" title="Voltar aos dados iniciais">↻ Restaurar dados</button><button class="button primary" id="add-btn">＋ Novo produto</button></div></section>
@@ -707,7 +729,7 @@ Os cinco cards foram incorporados ao código da versão 1.5. O modo local contin
 
 ### Ideia 1 — Compartilhar o estoque entre operadores e gestores
 
-O servidor usa SQLite como fonte central dos dados. A senha é validada com scrypt, a sessão usa um cookie HttpOnly e o servidor confere o perfil em cada ação de gravação. O operador consulta e registra entradas e saídas. O gestor também atualiza o catálogo, executa inventários e administra backups. A transação usa uma revisão para rejeitar gravações desatualizadas. A interface consulta alterações a cada cinco segundos enquanto nenhum formulário está aberto. A inicialização ocorre no primeiro acesso de um gestor e usa os dados de demonstração. [server.py](server.py) · [app.js](app.js) · [index.html](index.html)
+O servidor usa SQLite como fonte central dos dados. A senha é validada com scrypt, a sessão usa um cookie HttpOnly e o servidor confere o perfil em cada ação de gravação. O operador consulta e registra entradas e saídas. O gestor também atualiza o catálogo, executa inventários e administra backups. A transação usa uma revisão para rejeitar gravações desatualizadas. A interface consulta alterações a cada cinco segundos enquanto nenhum formulário está aberto. A inicialização ocorre no primeiro acesso de um gestor e usa os dados de demonstração. [server.py](https://github.com/NotFelBro/StockLab/blob/da2fe1c1652a25e68104b91ec0a2e7c380262b25/server.py) · [app.js](src/client/app.js) · [index.html](index.html)
 
 A rota abaixo autentica, carrega o estado ou persiste saldo e movimentações na mesma transação.
 
@@ -901,7 +923,7 @@ A interface detecta o modo servido, realiza o login e atualiza as ações dispon
 
 ### Ideia 2 — Fazer inventário físico e conciliar divergências
 
-O gestor seleciona um produto, informa a contagem e o motivo, e revisa a diferença antes de confirmar. A contagem é registrada mesmo quando o saldo físico coincide com o sistema. Se houver diferença, a mesma gravação atualiza o saldo e registra um ajuste com ID do produto, motivo, data e responsável. No modo local, o responsável é informado no formulário. No servidor, a data e o responsável vêm da sessão autenticada. [app.js](app.js) · [server.py](server.py)
+O gestor seleciona um produto, informa a contagem e o motivo, e revisa a diferença antes de confirmar. A contagem é registrada mesmo quando o saldo físico coincide com o sistema. Se houver diferença, a mesma gravação atualiza o saldo e registra um ajuste com ID do produto, motivo, data e responsável. No modo local, o responsável é informado no formulário. No servidor, a data e o responsável vêm da sessão autenticada. [app.js](src/client/app.js) · [server.py](https://github.com/NotFelBro/StockLab/blob/da2fe1c1652a25e68104b91ec0a2e7c380262b25/server.py)
 
 ```javascript
   function renderInventories() {
@@ -1019,7 +1041,7 @@ O gestor seleciona um produto, informa a contagem e o motivo, e revisa a diferen
 
 ### Ideia 3 — Definir estoque mínimo por produto
 
-O cadastro grava um mínimo inteiro a partir de zero. Produtos antigos usam 5 até que alguém defina outro valor. O painel e o filtro de reposição consideram o saldo abaixo do limite. O catálogo apresenta o mínimo ao lado da quantidade atual. [app.js](app.js) · [index.html](index.html)
+O cadastro grava um mínimo inteiro a partir de zero. Produtos antigos usam 5 até que alguém defina outro valor. O painel e o filtro de reposição consideram o saldo abaixo do limite. O catálogo apresenta o mínimo ao lado da quantidade atual. [app.js](src/client/app.js) · [index.html](index.html)
 
 ```javascript
   const minimumOf = product => product.minimum ?? 5;
@@ -1047,7 +1069,7 @@ O cadastro grava um mínimo inteiro a partir de zero. Produtos antigos usam 5 at
 
 ### Ideia 4 — Consultar e exportar movimentações por período
 
-O histórico aceita data inicial e final inclusive, produto por ID e tipo de operação. Movimentações antigas que guardam apenas o nome continuam visíveis quando a consulta abrange todos os produtos. Tela e CSV usam o mesmo filtro. A exportação inclui o responsável quando registrado. [app.js](app.js) · [index.html](index.html)
+O histórico aceita data inicial e final inclusive, produto por ID e tipo de operação. Movimentações antigas que guardam apenas o nome continuam visíveis quando a consulta abrange todos os produtos. Tela e CSV usam o mesmo filtro. A exportação inclui o responsável quando registrado. [app.js](src/client/app.js) · [index.html](index.html)
 
 ```javascript
   function localDay(value) {
@@ -1135,7 +1157,7 @@ O histórico aceita data inicial e final inclusive, produto por ID e tipo de ope
 
 ### Ideia 5 — Fazer backup e recuperar dados do estoque
 
-O servidor cria cópias automáticas diárias enquanto está ativo. O gestor também pode criar, revisar e baixar cópias JSON e carregar um arquivo para recuperação. O servidor confere o formato, a integridade SHA-256 e a estrutura antes de restaurar. A restauração exige a revisão vigente e preserva uma cópia do estado anterior na mesma transação. O arquivo baixado permite recuperação em outro banco. Contas e sessões pertencem ao banco usado e ficam fora da cópia do estoque. [server.py](server.py) · [app.js](app.js) · [index.html](index.html)
+O servidor cria cópias automáticas diárias enquanto está ativo. O gestor também pode criar, revisar e baixar cópias JSON e carregar um arquivo para recuperação. O servidor confere o formato, a integridade SHA-256 e a estrutura antes de restaurar. A restauração exige a revisão vigente e preserva uma cópia do estado anterior na mesma transação. O arquivo baixado permite recuperação em outro banco. Contas e sessões pertencem ao banco usado e ficam fora da cópia do estoque. [server.py](https://github.com/NotFelBro/StockLab/blob/da2fe1c1652a25e68104b91ec0a2e7c380262b25/server.py) · [app.js](src/client/app.js) · [index.html](index.html)
 
 ```python
 def make_backup(conn):
@@ -1362,7 +1384,7 @@ def backup_loop(path, stop):
 
 ### Interface
 
-O CSS reutiliza os painéis, botões e diálogos do StockLab no login, nos filtros, no inventário e na área de backups. [styles.css](styles.css)
+O CSS reutiliza os painéis, botões e diálogos do StockLab no login, nos filtros, no inventário e na área de backups. [styles.css](src/client/styles.css)
 
 ```css
 .login-screen {
@@ -1452,7 +1474,7 @@ A revisão usou Chrome em um perfil temporário com os dados de demonstração e
 
 1. **Cartão e responsável** — [D4](https://trello.com/c/WpxohIT0), delima.
 2. **Antes** — O filtro por produto omitia movimentos antigos sem `productId`. O registro “Venda balcão” do Mouse sem fio Pro aparecia em **Todos**, mas desaparecia ao selecionar o produto.
-3. **Mudança** — Em [app.js](app.js), o filtro passou a oferecer **Mouse sem fio Pro (histórico legado)** e opções equivalentes para os demais nomes históricos sem ID. A mesma seleção vale para a tabela e para o CSV.
+3. **Mudança** — Em [app.js](src/client/app.js), o filtro passou a oferecer **Mouse sem fio Pro (histórico legado)** e opções equivalentes para os demais nomes históricos sem ID. A mesma seleção vale para a tabela e para o CSV.
 4. **Motivo** — O nome registrado permite consultar a movimentação sem atribuir um ID incerto ou reescrever o histórico gravado.
 5. **Conferência** — O lançamento voltou a aparecer ao selecionar a opção legada no Chrome, nos modos local e compartilhado. No modo local a exportação filtrada também incluiu o lançamento.
 
@@ -1468,7 +1490,7 @@ Os três cartões estão atribuídos a **delima** no Trello. Os testes usaram um
 
 - **Cartão** — [Dados locais corrompidos impedem até a restauração](https://trello.com/c/ewdrGx9f).
 - **Antes** — O carregamento de dados inválidos caía na demonstração. A própria restauração ficava bloqueada pela falta de uma referência para conferir a gravação.
-- **Mudança** — Em [app.js](app.js) e [index.html](index.html), a aplicação retém o conteúdo bruto, avisa da corrupção e exige confirmação em **Restaurar dados**. Com o bloqueio entre abas, verifica se o conteúdo mudou, guarda uma cópia na chave `stocklab.demo.v14.recovery` e só então grava a demonstração. Se a cópia não puder ser salva, o valor original permanece na chave principal.
+- **Mudança** — Em [app.js](src/client/app.js) e [index.html](index.html), a aplicação retém o conteúdo bruto, avisa da corrupção e exige confirmação em **Restaurar dados**. Com o bloqueio entre abas, verifica se o conteúdo mudou, guarda uma cópia na chave `stocklab.demo.v14.recovery` e só então grava a demonstração. Se a cópia não puder ser salva, o valor original permanece na chave principal.
 - **Motivo** — Evitar que uma edição comum sobrescreva o conteúdo inválido e preservar uma cópia para inspeção.
 - **Conferência** — Com JSON inválido, o Chrome mostrou o aviso e bloqueou uma movimentação. Cancelar a confirmação preservou o original intacto. Confirmar guardou o conteúdo bruto e reiniciou o estoque com saldo inicial de 7 unidades. A chave de recuperação guarda a cópia mais recente.
 
@@ -1476,7 +1498,7 @@ Os três cartões estão atribuídos a **delima** no Trello. Os testes usaram um
 
 - **Cartão** — [Os backups automáticos ficam no mesmo banco do estoque](https://trello.com/c/QKu2XIcb).
 - **Antes** — Perder o SQLite podia levar junto as cópias automáticas.
-- **Mudança** — [server.py](server.py) grava um arquivo JSON diário com a verificação de integridade já usada na restauração. O arquivo é concluído antes de aparecer com o nome final. As cópias internas continuam disponíveis na interface. O diretório externo é configurável por `--backup-dir` e, por padrão, fica na pasta ao lado do banco, com sufixo `.backups`. [LEIA-ME.txt](LEIA-ME.txt)
+- **Mudança** — [server.py](https://github.com/NotFelBro/StockLab/blob/da2fe1c1652a25e68104b91ec0a2e7c380262b25/server.py) grava um arquivo JSON diário com a verificação de integridade já usada na restauração. O arquivo é concluído antes de aparecer com o nome final. As cópias internas continuam disponíveis na interface. O diretório externo é configurável por `--backup-dir` e, por padrão, fica na pasta ao lado do banco, com sufixo `.backups`. [LEIA-ME.txt](LEIA-ME.txt)
 - **Motivo** — Permitir recuperar o estoque sem acesso ao SQLite original. A opção de diretório permite destinar os arquivos a outro volume.
 - **Conferência** — O agendador gerou um JSON ao iniciar com estoque preenchido. O gestor abriu esse arquivo pela interface de um banco novo, revisou e restaurou a cópia. O estoque restaurado manteve saldo 2, preço R$ 100,00 e a última saída de 4 unidades. Foi verificada a primeira execução do agendador. A janela diária de 24 horas ainda não foi observada em tempo real.
 
@@ -1484,7 +1506,7 @@ Os três cartões estão atribuídos a **delima** no Trello. Os testes usaram um
 
 - **Cartão** — [O modo compartilhado ainda precisa de validação entre dois computadores](https://trello.com/c/34BHShHK).
 - **Antes** — O servidor podia escutar na rede sem HTTPS e aceitava tentativas de login sem limite.
-- **Mudança** — [server.py](server.py) exige certificado e chave para servir fora de loopback e aplica um limite de cinco tentativas de login por minuto por IP. O contador vale para o processo em execução. O comando atualizado está em [LEIA-ME.txt](LEIA-ME.txt).
+- **Mudança** — [server.py](https://github.com/NotFelBro/StockLab/blob/da2fe1c1652a25e68104b91ec0a2e7c380262b25/server.py) exige certificado e chave para servir fora de loopback e aplica um limite de cinco tentativas de login por minuto por IP. O contador vale para o processo em execução. O comando atualizado está em [LEIA-ME.txt](LEIA-ME.txt).
 - **Motivo** — Proteger as credenciais em trânsito e reduzir a frequência de tentativas de login.
 - **Conferência** — Duas sessões locais, uma de gestor e outra de operador, tentaram retirar 4 unidades em paralelo com saldo 6. Uma saída foi registrada e a outra recebeu conflito, preservando saldo 2. O operador recebeu HTTP 403 ao acessar backups. A queda de conexão simulada preservou o formulário e mostrou erro sem gravar a saída. A sexta tentativa de login recebeu HTTP 429. O servidor recusou a inicialização em `0.0.0.0` sem certificado e respondeu em HTTPS local com certificado de teste.
 - **Pendente** — Repetir o cenário em dois computadores físicos na mesma rede, com certificado válido para o endereço do servidor e confiável nos dois clientes. A simulação em localhost já cobriu a concorrência e a queda de conexão no navegador.
@@ -1499,7 +1521,7 @@ Os cinco cartões foram revisados com os critérios do Trello e das checklists. 
 
 - **Cartão** — [O aplicativo envia o histórico inteiro a cada gravação](https://trello.com/c/k6RxZe4M).
 - **Antes** — Uma alteração comum enviava o catálogo e o histórico completos. A consulta mostrava todas as linhas juntas e o limite de abertura de um backup era menor que o tamanho de algumas cópias.
-- **Mudança** — Em [app.js](app.js) e [server.py](server.py), o cliente envia a revisão e somente os campos da operação ao cadastrar, editar, movimentar ou confirmar contagem. O servidor aplica a alteração sobre a revisão conferida, registra saldo e histórico na mesma transação e atribui data e responsável. Consultas periódicas de uma revisão que continua atual recebem apenas a confirmação da revisão. O histórico mostra 25 linhas por página e o CSV inclui todo o resultado filtrado. A geração e a recuperação usam o limite portátil de 32 MiB menos 1 KiB, com espaço para o envelope HTTP. [index.html](index.html) · [styles.css](styles.css) · [LEIA-ME.txt](LEIA-ME.txt)
+- **Mudança** — Em [app.js](src/client/app.js) e [server.py](https://github.com/NotFelBro/StockLab/blob/da2fe1c1652a25e68104b91ec0a2e7c380262b25/server.py), o cliente envia a revisão e somente os campos da operação ao cadastrar, editar, movimentar ou confirmar contagem. O servidor aplica a alteração sobre a revisão conferida, registra saldo e histórico na mesma transação e atribui data e responsável. Consultas periódicas de uma revisão que continua atual recebem apenas a confirmação da revisão. O histórico mostra 25 linhas por página e o CSV inclui todo o resultado filtrado. A geração e a recuperação usam o limite portátil de 32 MiB menos 1 KiB, com espaço para o envelope HTTP. [index.html](index.html) · [styles.css](src/client/styles.css) · [LEIA-ME.txt](LEIA-ME.txt)
 - **Motivo** — Reduzir o corpo das gravações, permitir a consulta de históricos maiores e garantir que arquivos gerados dentro do limite possam ser enviados para recuperação.
 - **Conferência** — Inspecionei a edição de preço no Chrome e confirmei o envio apenas da operação e da revisão. Com 56 registros, as páginas exibiram 25, 25 e 6 linhas. A exportação manteve o filtro. Um backup automático de 9.501.372 bytes com 41.001 movimentações foi restaurado em outro SQLite. A API também foi conferida na fronteira de tamanho e rejeitou um arquivo acima do limite testado.
 
@@ -1509,7 +1531,7 @@ A paginação é feita na tela. O SQLite mantém o estoque em um documento JSON,
 
 - **Cartão** — [A interface pode exibir dados antigos sem indicar perda de conexão](https://trello.com/c/p0H3zeVX).
 - **Antes** — A consulta periódica podia falhar em segundo plano sem aviso. Um conflito orientava a recarregar a página e perder os campos já preenchidos.
-- **Mudança** — [app.js](app.js), [index.html](index.html) e [styles.css](styles.css) mostram o estado da conexão e a última atualização do estoque compartilhado. O botão **Atualizar dados e revisar** mantém os valores editados, atualiza o saldo e preenche campos que o usuário ainda não alterou com os valores da nova revisão. Na contagem, uma confirmação desatualizada retorna à revisão do formulário.
+- **Mudança** — [app.js](src/client/app.js), [index.html](index.html) e [styles.css](src/client/styles.css) mostram o estado da conexão e a última atualização do estoque compartilhado. O botão **Atualizar dados e revisar** mantém os valores editados, atualiza o saldo e preenche campos que o usuário ainda não alterou com os valores da nova revisão. Na contagem, uma confirmação desatualizada retorna à revisão do formulário.
 - **Motivo** — Evitar decisões com saldo antigo e impedir que um campo intocado volte a gravar um valor anterior.
 - **Conferência** — Simulei desconexão e retorno no Chrome. Em duas sessões, confirmei a preservação de quantidade e observação em uma saída, do nome editado no catálogo e da contagem com o motivo no inventário. Corrigi também o caso em que a validação de quantidade com saldo antigo barrava o envio antes do conflito HTTP. Agora a consulta periódica oferece a atualização também nesse cenário.
 
@@ -1517,7 +1539,7 @@ A paginação é feita na tela. O SQLite mantém o estoque em um documento JSON,
 
 - **Cartão** — [A passagem do modo local para o compartilhado não leva o estoque existente](https://trello.com/c/wc1s8PZg).
 - **Antes** — O modo compartilhado começava com a demonstração. Faltava exportar os dados locais em um formato que pudesse ser restaurado pelo gestor.
-- **Mudança** — Em [app.js](app.js) e [index.html](index.html), o catálogo local ganhou **Exportar estoque para migração**. O arquivo JSON inclui catálogo, movimentações e contagens com verificação de integridade. No modo compartilhado, o gestor revisa o arquivo em **Backups** e confirma a substituição. A recuperação existente guarda uma cópia do estado compartilhado anterior. A resposta da listagem de backups deixa intacta a prévia de um arquivo selecionado enquanto a lista carrega. [LEIA-ME.txt](LEIA-ME.txt)
+- **Mudança** — Em [app.js](src/client/app.js) e [index.html](index.html), o catálogo local ganhou **Exportar estoque para migração**. O arquivo JSON inclui catálogo, movimentações e contagens com verificação de integridade. No modo compartilhado, o gestor revisa o arquivo em **Backups** e confirma a substituição. A recuperação existente guarda uma cópia do estado compartilhado anterior. A resposta da listagem de backups deixa intacta a prévia de um arquivo selecionado enquanto a lista carrega. [LEIA-ME.txt](LEIA-ME.txt)
 - **Motivo** — Permitir a mudança de ambiente com conferência dos dados e sem substituir o estoque compartilhado por engano.
 - **Conferência** — Exportei o estoque local no Chrome, revisei o arquivo no modo compartilhado e confirmei que cancelar mantinha o saldo anterior. Após confirmar, o banco recebeu saldo 21, preço R$ 150,00, 56 movimentações e a contagem anterior. Também simulei atraso na listagem de backups e conferi que a prévia importada permaneceu aberta.
 
@@ -1525,7 +1547,7 @@ A paginação é feita na tela. O SQLite mantém o estoque em um documento JSON,
 
 - **Cartão** — [O filtro por produto omite movimentações antigas sem ID](https://trello.com/c/4NMkP2Uq).
 - **Antes** — A correção da seção 12 já incluía opções pelo nome legado. Na tabela, ainda faltava indicar por que elas apareciam separadas.
-- **Mudança** — [app.js](app.js) e [index.html](index.html) mostram um aviso no histórico e identificam cada linha sem ID como **Sem vínculo com o cadastro**. A opção pelo nome legado continua disponível no filtro e no CSV.
+- **Mudança** — [app.js](src/client/app.js) e [index.html](index.html) mostram um aviso no histórico e identificam cada linha sem ID como **Sem vínculo com o cadastro**. A opção pelo nome legado continua disponível no filtro e no CSV.
 - **Motivo** — O nome antigo permite consultar o lançamento. O vínculo automático exige evidência adicional, pois um nome pode mudar ou ser reutilizado.
 - **Conferência** — Filtrei a movimentação “Venda balcão” do Mouse sem fio Pro no Chrome, nos modos local e compartilhado. Validei a indicação de ausência de vínculo e a inclusão no CSV local.
 
@@ -1533,7 +1555,7 @@ A paginação é feita na tela. O SQLite mantém o estoque em um documento JSON,
 
 - **Cartão** — [A exclusão permanece bloqueada, mas o usuário só descobre depois de confirmar](https://trello.com/c/Y2KBGgAJ).
 - **Antes** — O botão de exclusão abria uma confirmação e só depois mostrava que a ação estava indisponível. A checklist também pedia a unicidade de SKU.
-- **Mudança** — O catálogo exibe o motivo da indisponibilidade diretamente e deixa de oferecer uma ação que não pode ser executada. Para SKU, cadastros e alterações de código respeitam a unicidade no catálogo, ignorando caixa e espaços nas extremidades. Códigos repetidos já gravados podem continuar no estoque e ser corrigidos pela equipe. [app.js](app.js) · [index.html](index.html) · [server.py](server.py)
+- **Mudança** — O catálogo exibe o motivo da indisponibilidade diretamente e deixa de oferecer uma ação que não pode ser executada. Para SKU, cadastros e alterações de código respeitam a unicidade no catálogo, ignorando caixa e espaços nas extremidades. Códigos repetidos já gravados podem continuar no estoque e ser corrigidos pela equipe. [app.js](src/client/app.js) · [index.html](index.html) · [server.py](https://github.com/NotFelBro/StockLab/blob/da2fe1c1652a25e68104b91ec0a2e7c380262b25/server.py)
 - **Motivo** — Apresentar a restrição antes de uma tentativa e evitar novos códigos ambíguos, preservando registros anteriores para revisão.
 - **Conferência** — No catálogo do Chrome, confirmei o aviso sem diálogo de exclusão. Tentei cadastrar um SKU repetido pelo formulário e pela API compartilhada com diferença de caixa e espaços. Os dois caminhos recusaram a duplicidade.
 
@@ -1542,7 +1564,7 @@ A regressão repetiu D1–D5, recuperação local corrompida, backups automátic
 ## 15. Estado ativo ou inativo do produto — 27/11/2026
 
 - **Origem** — Evolução do [cartão sobre a exclusão de produtos](https://trello.com/c/Y2KBGgAJ), atribuído a **delima**. Antes, o catálogo apenas informava que a exclusão estava indisponível.
-- **Mudança** — **Produtos → Editar → Estado** permite selecionar **Ativo** ou **Inativo**. O catálogo mantém o produto visível, oferece filtro por estado e exporta a coluna **Estado** no CSV. A edição é local no navegador ou restrita ao gestor no modo compartilhado. [index.html](index.html) · [app.js](app.js) · [styles.css](styles.css) · [server.py](server.py)
+- **Mudança** — **Produtos → Editar → Estado** permite selecionar **Ativo** ou **Inativo**. O catálogo mantém o produto visível, oferece filtro por estado e exporta a coluna **Estado** no CSV. A edição é local no navegador ou restrita ao gestor no modo compartilhado. [index.html](index.html) · [app.js](src/client/app.js) · [styles.css](src/client/styles.css) · [server.py](https://github.com/NotFelBro/StockLab/blob/da2fe1c1652a25e68104b91ec0a2e7c380262b25/server.py)
 - **Motivo** — Retirar um item de circulação de forma reversível, preservando o saldo, o SKU e o vínculo com os lançamentos anteriores.
 
 | Área | Efeito da inativação |
@@ -1555,13 +1577,13 @@ A regressão repetiu D1–D5, recuperação local corrompida, backups automátic
 
 **Conferência** — No Chrome, foram testados inativação, ajuste de quantidade bloqueado, filtro e CSV por estado, totais físicos preservados, seletores de movimentação e inventário, histórico e reativação após recarga. No modo compartilhado, foram verificados alertas, bloqueio direto pela API, conflito em uma saída aberta em outra aba e a preservação do estado na restauração de backup. A regressão foi executada pelo arquivo local e pelo servidor em localhost, com dados e bancos temporários.
 
-**Ajuste durante o teste** — Em [app.js](app.js), a listagem de backups ignora uma resposta antiga quando outra consulta mais recente já foi iniciada. Isso evita que o catálogo de cópias volte a uma versão anterior durante a revisão do estado do produto. A verificação direta do servidor também confirmou que o operador não pode inativar produtos e que uma edição por cliente antigo, que omite o campo de estado, preserva o valor já salvo.
+**Ajuste durante o teste** — Em [app.js](src/client/app.js), a listagem de backups ignora uma resposta antiga quando outra consulta mais recente já foi iniciada. Isso evita que o catálogo de cópias volte a uma versão anterior durante a revisão do estado do produto. A verificação direta do servidor também confirmou que o operador não pode inativar produtos e que uma edição por cliente antigo, que omite o campo de estado, preserva o valor já salvo.
 
 ## 16. Unicidade do SKU aprovada — 27/11/2026
 
 A equipe confirmou a regra de D5. Cada SKU identifica um único produto em todo o catálogo, incluindo os inativos. No cadastro e na edição, a comparação ignora maiúsculas, minúsculas e espaços nas extremidades. O SKU permanece reservado ao inativar o produto. Cadastros legados com códigos repetidos ficam disponíveis para correção, preservando o histórico.
 
-A validação existente no navegador e no servidor já cobria a regra aprovada. O formulário ganhou uma instrução junto ao campo **Código (SKU)** indicando que o código deve ser único entre ativos e inativos. [index.html](index.html) · [app.js](app.js) · [server.py](server.py)
+A validação existente no navegador e no servidor já cobria a regra aprovada. O formulário ganhou uma instrução junto ao campo **Código (SKU)** indicando que o código deve ser único entre ativos e inativos. [index.html](index.html) · [app.js](src/client/app.js) · [server.py](https://github.com/NotFelBro/StockLab/blob/da2fe1c1652a25e68104b91ec0a2e7c380262b25/server.py)
 
 A conferência no Chrome e na regra do servidor verificou a recusa de cadastro e de edição com o SKU de outro produto inativo, mesmo com variações de caixa e espaços, e a aceitação de um código livre. O teste do servidor verificou também a edição mantendo o próprio código.
 
@@ -1668,7 +1690,7 @@ Em 30/11/2026, os quatro cenários passaram no Python 3.13.14.
 | Concorrência | Duas sessões enviaram saídas em paralelo a partir da mesma revisão. Uma recebeu HTTP 200 e a outra HTTP 409. O banco ficou com uma única baixa e um único lançamento. |
 | Restauração de backup | A cópia foi revisada e uma tentativa de restaurar com revisão antiga recebeu HTTP 409. A restauração com revisão atual recuperou saldo e histórico e criou uma cópia do estado imediatamente anterior. |
 
-As requisições passam pelo manipulador HTTP do servidor e usam conexões SQLite reais. O transporte em memória permite executar a suíte em ambientes que restringem sockets. A conferência de interface, do modo local do navegador, do indicador de valor em estoque, de HTTPS, do ciclo de backup automático e do uso em dois computadores físicos fica fora desta execução. [Verificações automatizadas](tests/test_regressao.py)
+As requisições passam pelo manipulador HTTP do servidor e usam conexões SQLite reais. O transporte em memória permite executar a suíte em ambientes que restringem sockets. A conferência de interface, do modo local do navegador, do indicador de valor em estoque, de HTTPS, do ciclo de backup automático e do uso em dois computadores físicos fica fora desta execução. [Verificações automatizadas](tests/legado/test_regressao.py)
 
 ## Aula 4 — D15 · Responsividade e acessibilidade
 
@@ -1736,7 +1758,7 @@ Em 30/11/2026, dois servidores StockLab de teste usaram bancos SQLite separados 
 
 O SHA-256 do conteúdo do JSON coincidiu com o valor no arquivo. A prévia e a restauração pela API em um segundo banco vazio recuperaram o saldo 5, o preço de R$ 100,00 e a saída de duas unidades. A aplicação executada no ensaio usou o intervalo original de 24 horas.
 
-O teste automatizado exercita uma rodada do agendador em 23h59min59s e outra em 24h exatas, com relógio controlado. A primeira preservou as cópias existentes e a segunda criou as novas, tanto em arquivo quanto no SQLite. A suíte completa passou com nove testes. [Teste do agendador](tests/test_backup_diario.py)
+O teste automatizado exercita uma rodada do agendador em 23h59min59s e outra em 24h exatas, com relógio controlado. A primeira preservou as cópias existentes e a segunda criou as novas, tanto em arquivo quanto no SQLite. A suíte completa passou com nove testes. [Teste do agendador](tests/legado/test_backup_diario.py)
 
 ```bash
 python3 -B -m unittest discover -s tests -v
@@ -1846,7 +1868,7 @@ A página **StockLab 1.5 · Aplicação atual** reúne 32 frames editáveis e 18
 
 Os fluxogramas cobrem D1–D10 em páginas próprias e incluem contas e sessão, auditoria, migração SQLite, perfil e apresentação. O arquivo Draw.io também documenta as diferenças entre a demonstração local e o ambiente compartilhado.
 
-[Protótipo atualizado no Figma](https://www.figma.com/design/M2IPAC8CPCrBMuALDtfrmm/StockLab?node-id=38-339) · [Fluxogramas editáveis](docs/Fluxogramas_StockLab.drawio)
+[Protótipo atualizado no Figma](https://www.figma.com/design/M2IPAC8CPCrBMuALDtfrmm/StockLab?node-id=38-339) · [Fluxogramas editáveis](docs/modelos/Fluxogramas_StockLab.drawio)
 
 ## Cadastro aberto no modo compartilhado
 
@@ -1906,7 +1928,7 @@ O StockLab integrou o acesso ao estoque, a aprovação de operadores e as prefer
 | Acesso compartilhado | `index.html`, `app.js` e `server.py` integram cadastro, sessão, aprovação, estoque e perfil. | Testes de cadastro, rotas privadas, aprovação e isolamento de perfis. [Login e rotas](https://trello.com/c/duT4bZX8) · [Perfil](https://trello.com/c/PN2QHjyy) |
 | Retirada de produtos | A inativação preserva saldo, SKU e histórico, com reativação pelo gestor. | Política aprovada e descrita na seção D4. [Cartão D4](https://trello.com/c/Y2WXtCDk) |
 | Interface e acessibilidade | `styles.css` e `app.js` integram transições, movimento reduzido, estados de operação e catálogo responsivo. | [Desktop](docs/evidencias/d17-5-depois-desktop.png) · [Celular](docs/evidencias/d17-5-depois-mobile.png) |
-| Documentação visual | O protótipo registra os fluxos da versão e o Draw.io organiza as regras do sistema. | [Protótipo](https://www.figma.com/design/M2IPAC8CPCrBMuALDtfrmm/StockLab?node-id=38-339) · [Fluxogramas](docs/Fluxogramas_StockLab.drawio) |
+| Documentação visual | O protótipo registra os fluxos da versão e o Draw.io organiza as regras do sistema. | [Protótipo](https://www.figma.com/design/M2IPAC8CPCrBMuALDtfrmm/StockLab?node-id=38-339) · [Fluxogramas](docs/modelos/Fluxogramas_StockLab.drawio) |
 | Conexão e segurança | O login consulta o servidor. As respostas usam política de conteúdo e controles de sessão. | [Captura do login](docs/evidencias/login-conexao-desktop.png) · [Conexão](https://trello.com/c/uStwQUg1) · [Segurança](https://trello.com/c/RJanK4Y6) |
 
 ### Demonstração da entrega
@@ -1925,4 +1947,79 @@ O servidor precisa estar ativo. A primeira inicialização do catálogo exige um
 - A exposição à rede depende de substituir a senha de desenvolvimento do gestor e validar o certificado no ambiente final.
 - O Trello deve identificar o responsável de cada demanda. Onde não houver responsável indicado, a atribuição precisa ser confirmada pela equipe.
 
-Uma demanda concluída tem proposta atendida, implementação preservada, fluxo demonstrável, evidência vinculada e limitações registradas. A versão 1.5 é entregue como parcial com as pendências acima. [Enunciado da Aula 05](docs/SENAI_Aula_05_Sem_Cronograma.pdf)
+Uma demanda concluída tem proposta atendida, implementação preservada, fluxo demonstrável, evidência vinculada e limitações registradas. A versão 1.5 é entregue como parcial com as pendências acima. [Enunciado da Aula 05](docs/aulas/SENAI_Aula_05_Sem_Cronograma.pdf)
+
+## Cartão #71 — Imagem, peso e dimensões dos produtos
+
+Os formulários **Novo produto** e **Editar produto** aceitam um link direto HTTPS para a imagem e exibem uma prévia. Peso em kg e comprimento, largura e altura em cm podem ser preenchidos separadamente. Os campos são opcionais para todo o catálogo. Limpar um campo remove o dado correspondente ao salvar. Os detalhes do produto exibem a imagem e as medidas registradas. Os dados são persistidos no navegador no modo local e no SQLite no modo compartilhado. [Cartão #71 no Trello](https://trello.com/c/zy7EV6jS)
+
+No Chrome a 390 px, foram verificados a prévia com uma imagem de teste, a edição de um produto existente, a consulta das medidas após recarregar e o cadastro de um novo produto. A suíte passou com 19 testes. O novo teste da API verifica persistência, remoção de dados, compatibilidade com clientes anteriores e rejeição de valores inválidos. [Teste de regressão](tests/legado/test_regressao.py)
+
+[Captura do formulário de edição com a imagem ilustrativa, o peso e as três dimensões preenchidas](docs/evidencias/card-71-edicao-imagem-medidas.png)
+
+### Miniaturas no catálogo
+
+A tabela e a visualização em cards exibem uma miniatura ao lado do nome e do SKU. O quadro **Sem imagem** aparece quando o endereço está vazio ou não carrega. No Chrome, as duas visualizações foram verificadas com uma imagem válida, um produto sem imagem e um endereço indisponível. [Captura do catálogo no tema escuro](docs/evidencias/card-71-miniaturas-catalogo.png)
+
+## Cartão #72 — Gráfico circular de indicadores do estoque
+
+A **Visão geral** exibe o gráfico abaixo de **Estoque em atenção** e **Últimas movimentações**. A legenda usa os mesmos totais do painel. Os anéis mostram a proporção de produtos ativos no catálogo, a proporção de unidades em produtos ativos e a proporção de produtos ativos com alerta. **Mais detalhes** abre o detalhamento e oferece atalhos para **Produtos** e **Reposição**. [Cartão #72 no Trello](https://trello.com/c/nJev6fjd)
+
+Em **Mais detalhes**, três gráficos circulares mostram separadamente produtos ativos e inativos, unidades em produtos ativos e inativos, e produtos ativos com e sem alerta. Cada gráfico apresenta as contagens na legenda.
+
+No Chrome, a demonstração exibiu 8 produtos, 61 unidades e 4 alertas. A conferência verificou a renderização dos três gráficos, a navegação para Reposição, o layout do painel a 390 px e o estado de catálogo vazio. A suíte passou com 19 testes.
+
+- [Gráfico na visão geral](docs/evidencias/grafico-estoque-visao-geral.png)
+- [Janela Mais detalhes](docs/evidencias/grafico-estoque-mais-detalhes.png)
+
+Cada gráfico tem um botão **Informação**. O quadro de produtos lista os ativos e inativos por nome e SKU. O de unidades acrescenta o saldo individual. O de alertas lista os produtos ativos com e sem alerta, com o saldo de cada um. **Fechar** recolhe apenas a lista correspondente e devolve o foco ao botão do quadro. A abertura independente, as listas e o fechamento foram conferidos no Chrome. [Captura dos três quadros com as listas abertas](docs/evidencias/grafico-estoque-listas-informacao.png)
+
+## Migração para JavaScript e LocalStorage — 02/12/2026
+
+A versão atual é executada no navegador. O `index.html` carrega `app.js`, que controla o catálogo, as movimentações, o inventário, os indicadores e as cópias de segurança. O estoque usa a chave `stocklab.demo.v14` do LocalStorage, vinculada ao endereço e ao perfil do navegador. Para executar, abra o projeto no Live Server e use o mesmo endereço em que o estoque foi salvo. [Instruções de execução e importação](LEIA-ME.txt)
+
+O estoque legado foi exportado antes da remoção do SQLite, com 8 produtos e 3 movimentações. Os backups JSON foram preservados. O `server.py` e as chamadas à API Python foram retirados. Login compartilhado, gestão de contas, auditoria administrativa e backups automáticos do servidor passam a integrar apenas o histórico da versão anterior. Senhas e sessões ficaram fora da migração.
+
+Em **Backups**, o usuário pode baixar o estoque atual ou abrir e revisar uma cópia JSON antes de restaurá-la. A restauração verifica a integridade do arquivo e guarda o estoque anteriormente salvo, quando existe, na chave `stocklab.demo.v14.before-import`.
+
+### Evidências da validação local
+
+| Cenário | Resultado observado no Chrome com perfil temporário |
+| --- | --- |
+| Revisar e restaurar a cópia JSON | A janela de revisão mostrou 8 produtos e 3 movimentações. |
+| Recarregar após a restauração | O conteúdo completo do LocalStorage coincidiu com o conteúdo exportado do SQLite. O estado anterior foi preservado separadamente. |
+| Cadastrar e editar produto | O cadastro e a edição com imagem e medidas funcionaram. Os detalhes persistiram após recarregar. |
+| Registrar saída e inventário | A saída reduziu o saldo em uma unidade e acrescentou uma movimentação. A contagem de inventário e o responsável persistiram após recarregar. |
+
+Os três módulos de testes Python foram preservados como histórico e são pulados na versão sem servidor. A validação acima foi feita diretamente na interface do navegador.
+
+- [Revisão da cópia antes da restauração](docs/evidencias/localstorage-revisao-backup.png)
+- [Estoque restaurado após recarregar](docs/evidencias/localstorage-estoque-apos-recarga.png)
+
+## Modo compartilhado em JavaScript
+
+O modo compartilhado foi reintroduzido com `server.js`, em Node.js, após a retirada do servidor Python. O estoque compartilhado fica em um arquivo JSON do computador servidor. O modo local segue usando o LocalStorage do navegador. Um backup JSON pode ser transferido do modo local para o compartilhado com revisão antes da substituição. [Instruções dos dois modos](LEIA-ME.txt)
+
+No Chrome, dois clientes conectados ao mesmo servidor consultaram o produto cadastrado em um deles. Ao tentar registrar duas saídas de três unidades sobre o mesmo saldo de quatro, apenas a primeira foi gravada. O segundo cliente preservou o formulário e, depois de fechá-lo, atualizou para uma unidade. O servidor foi reiniciado e manteve o mesmo saldo e histórico. A verificação usou dois clientes na mesma máquina. O teste em dois computadores físicos permanece pendente.
+
+## Revisão do modo compartilhado e do catálogo — 03/12/2026
+
+| Correção | Resultado observado |
+| --- | --- |
+| Usuários e Auditoria | As duas áreas voltaram ao modo compartilhado para gestores. No Chrome, um gestor aprovou um cadastro fictício, consultou a aprovação e as edições do estoque na auditoria e abriu a página seguinte de registros. A API rejeitou consultas administrativas do operador. |
+| Meu perfil, foto e presença | A foto aparece no botão circular e ao lado do nome na lista. O cargo aparece abaixo do nome na lista e como etiqueta no perfil. O Chrome confirmou o envio da foto, a sincronização do nome entre sessões e o aro de presença. Ao fechar uma das duas abas, a conta permaneceu online enquanto a outra estava aberta. |
+| Credenciais compartilhadas | O login aceita usuário, nome de exibição ou Gmail fictício. O endereço cadastrado aparece no perfil. As verificações confirmaram o bloqueio de duplicidades e a entrada com um nome de exibição que contém espaços. A troca de senha exige a senha atual e encerra as demais sessões da conta. O formulário orienta a escolher uma senha forte. |
+| Edição em cards | A tabela e os cards usam as mesmas ações e permissões. Nos cards, **Ver detalhes** fica à esquerda e **Editar** à direita. No Chrome, o gestor abriu o formulário pelo card e alterou o preço. A consulta do operador exibiu **Ver detalhes**. |
+| Categorias importadas | O Chrome confirmou que uma categoria fora da lista padrão aparece nos filtros de **Produtos** e **Reposição**. Após editar e salvar o produto, a categoria continuou gravada. |
+| Orientação para inativar | O aviso que indica a ação **Editar** agora aparece apenas para quem tem permissão de edição. A conferência foi feita na sessão do operador. |
+| Navegação pelo gráfico | O atalho fecha o detalhamento antes de mostrar a seção de destino. No Chrome, o atalho **Ver catálogo** abriu **Produtos** e deixou o foco no título da página. |
+
+### Organização e verificação
+
+O código foi organizado em `src/client`, `src/server` e `src/shared`. Os roteiros, as evidências e os modelos ficam em `docs`. O `index.html` continua sendo a entrada do modo local e `node server.js` inicia o modo compartilhado. Os testes de Python e SQLite foram arquivados em `tests/legado`. [Arquitetura e instruções de execução](LEIA-ME.txt)
+
+A verificação usou Chrome, contas fictícias e arquivos de dados temporários. Foram conferidos a abertura direta do `index.html`, o catálogo, a autenticação, a aprovação, a auditoria, a operação do perfil e a separação entre os modos. A tabela acima registra os resultados observados durante a execução.
+
+- [Interface, filtros e ações do catálogo](src/client/app.js)
+- [Layout e alinhamento das ações dos cards](src/client/styles.css)
+- [Rotas, permissões e persistência do servidor Node.js](src/server/index.js)
